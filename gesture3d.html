@@ -1683,7 +1683,7 @@
      把下面的版本号加一即可让浏览器重新拉取；不改则命中本地缓存、零请求。
      两个运行时用 JS 注入加载（而非静态 <script src>）：静态 src 无法拼接 ?v=，
      一旦被 immutable 缓存就再也刷不掉。 -->
-<script>const ASSET_V = '9';</script>
+<script>const ASSET_V = '19';</script>
 <!-- 结构式图片内嵌为 data URL：file:// 下不依赖本地图片加载，也不会污染画布 -->
 <script src="libs/structure_data.js"></script>
 <!-- 结构式粒子点坐标预生成：file:// 下不读画布也能保持点阵效果 -->
@@ -9838,7 +9838,7 @@ function buildRealPart(kind) {
   // 只能把网格放回场景，绝不能 dispose。
   if (REAL.mesh.isGroup && REAL.mesh.userData.multiMesh) {
     const srcs = [];
-    REAL.mesh.traverse(o => { if (o.isMesh && realPartFromName(o.name) === kind) srcs.push(o); });
+    REAL.mesh.traverse(o => { if (o.isMesh && realPartFromName(o.name) === kind && !(kind === 'leaf' && /Upper$/.test(o.name))) srcs.push(o); });
     if (!srcs.length) return null;
     REAL.mesh.updateMatrixWorld(true);
     const inv = new THREE.Matrix4().copy(REAL.mesh.matrixWorld).invert();
@@ -10087,7 +10087,8 @@ function buildRealBaizhi(buf, state = REAL) {
       const mat = new THREE.MeshStandardMaterial({
         color: baseColor,
         map: baseTex, normalMap: normalTex,
-        roughnessMap: mrTex, metalnessMap: mrTex,
+        roughnessMap: md.roughnessTexture ? tex(md.roughnessTexture.index, false) : mrTex,
+        metalnessMap: mrTex,
         roughness: textured ? 1 : (md.roughnessFactor === undefined ? .75 : md.roughnessFactor),
         metalness: textured ? 1 : (md.metallicFactor || 0),
         vertexColors: prim.attributes.COLOR_0 !== undefined,
