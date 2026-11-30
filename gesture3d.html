@@ -1683,7 +1683,7 @@
      把下面的版本号加一即可让浏览器重新拉取；不改则命中本地缓存、零请求。
      两个运行时用 JS 注入加载（而非静态 <script src>）：静态 src 无法拼接 ?v=，
      一旦被 immutable 缓存就再也刷不掉。 -->
-<script>const ASSET_V = '22';</script>
+<script>const ASSET_V = '31';</script>
 <!-- 结构式图片内嵌为 data URL：file:// 下不依赖本地图片加载，也不会污染画布 -->
 <script src="libs/structure_data.js"></script>
 <!-- 结构式粒子点坐标预生成：file:// 下不读画布也能保持点阵效果 -->
@@ -9938,6 +9938,24 @@ function makePlantLights() {
   return lights;
 }
 
+// 白芷专用"摄影棚"布光（克制版）：在默认光比上只加约 1/5 的增强——环境光略压、
+// 暖主光略抬亮，再加很弱的冷轮廓光与顶部暖辅光勾一点叶缘/叶面反射，比最初稍强但不过曝。
+// 只作用于白芷，不影响三七/雪上一枝蒿。全部用平行光，特写/整株一致。
+function baizhiStudioLights(lights) {
+  for (const L of lights.children) {
+    if (L.isAmbientLight) L.intensity = 0.92;
+    else if (L.isDirectionalLight && L.userData.baseI === 2.0) {
+      L.userData.baseI = 2.16; L.intensity = 2.16; L.position.set(2.3, 4.1, 2.8);
+    } else if (L.isDirectionalLight && L.userData.baseI === 0.75) {
+      L.userData.baseI = 0.7; L.intensity = 0.7;
+    }
+  }
+  const rim = new THREE.DirectionalLight(0xdfe9ff, 0.4);
+  rim.position.set(-2.0, 3.0, -4.0); rim.userData.baseI = 0.4; lights.add(rim);
+  const top = new THREE.DirectionalLight(0xffe6b8, 0.26);
+  top.position.set(0.5, 5.0, -1.0); top.userData.baseI = 0.26; lights.add(top);
+}
+
 // 地面暖光贴片：三七和雪上一枝蒿共用同一套画法/材质参数，
 // 让两株植物都"落在药圃里"，而不是悬在纯黑背景上。
 function makeGroundGlow(size, opacity, y) {
@@ -10086,7 +10104,8 @@ function buildRealBaizhi(buf, state = REAL) {
       if (md.baseColorFactor) baseColor.setRGB(md.baseColorFactor[0], md.baseColorFactor[1], md.baseColorFactor[2]);
       const mat = new THREE.MeshStandardMaterial({
         color: baseColor,
-        map: baseTex, normalMap: normalTex,
+        map: baseTex,
+        normalMap: md.normalTexture ? tex(md.normalTexture.index, false) : normalTex,
         roughnessMap: md.roughnessTexture ? tex(md.roughnessTexture.index, false) : mrTex,
         metalnessMap: mrTex,
         roughness: textured ? 1 : (md.roughnessFactor === undefined ? .75 : md.roughnessFactor),
@@ -10094,6 +10113,12 @@ function buildRealBaizhi(buf, state = REAL) {
         vertexColors: prim.attributes.COLOR_0 !== undefined,
         side: THREE.DoubleSide,
       });
+      // 叶片/叶脉：略低于常量的粗糙度 + 略强的法线起伏，保留一点蜡质高光与
+      // 叶脉反射，但克制在"比默认稍强"的程度，避免过曝。
+      if (realPartFromName(meshDef.name) === 'leaf') {
+        mat.roughness = 0.9;
+        mat.normalScale.set(1.12, 1.12);
+      }
       const mesh = new THREE.Mesh(geo, mat);
       mesh.name = meshDef.name || 'herb';
       mesh.userData.part = realPartFromName(mesh.name);
@@ -10120,6 +10145,7 @@ function buildRealBaizhi(buf, state = REAL) {
   scene.add(root);
 
   const lights = makePlantLights();
+  baizhiStudioLights(lights);
   calibrateRealLabels(root, REAL_LABEL_SETS.baizhi);
   buildRealLeaders(root, REAL_LABEL_SETS.baizhi);
   buildRealDust(state);
