@@ -11185,16 +11185,10 @@ function scheduleBaizhiWarmup() {
     if (!herbActive() || HERB === 'baizhi') return;
     prefetchBaizhiModel(false);
   };
-  const idle = () => {
-    if (typeof requestIdleCallback === 'function') {
-      try { requestIdleCallback(run, { timeout: 4000 }); return; } catch (e) {}
-    }
-    clearTimeout(baizhiWarmTimer);
-    baizhiWarmTimer = setTimeout(run, 1200);
-  };
   const start = () => {
     clearTimeout(baizhiWarmTimer);
-    baizhiWarmTimer = setTimeout(idle, 900);
+    // 三七加载完成后再等 400ms，让首屏交互先落地；随后低优先级取白芷。
+    baizhiWarmTimer = setTimeout(run, 400);
   };
   const s = REAL_STATES.sanqi;
   if (s && s.loading) {
