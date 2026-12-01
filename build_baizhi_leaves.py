@@ -247,6 +247,8 @@ FOURTH_DROOP = 0.35
 GBEND = 0.18
 # 尖端第三节（顶生三级叶轴）额外重力 sag：让 tip 茎比中段更弯一点，叶片弯度不变。
 TIP_BEND = 1.2
+# 第四簇顶生小叶仍上翘：仅该片叶（叶片+叶脉）绕叶基下撇 30°，茎与叶形不动。
+TIP_PITCH_DEG = 30.0
 
 
 def gravity_arc(builder, node, k):
@@ -263,6 +265,37 @@ def merge_builder(dst, src):
     dst.pos.extend(src.pos)
     dst.col.extend(src.col)
     dst.idx.extend(i + off for i in src.idx)
+
+
+def pitch_down(builder, start, pivot, direction, ang):
+    """把 start 之后的顶点绕 pivot 下撇 ang：轴为水平面内垂直于叶片朝向的单位向量。"""
+    hx, hz = direction[0], direction[2]
+    n = math.sqrt(hx * hx + hz * hz)
+    if n < 1e-6:
+        hx, hz = 1.0, 0.0
+    else:
+        hx, hz = hx / n, hz / n
+    ax, ay, az = hz, 0.0, -hx
+    c, s = math.cos(ang), math.sin(ang)
+    P = builder.pos
+    for i in range(start, len(P), 3):
+        x, y, z = P[i] - pivot[0], P[i + 1] - pivot[1], P[i + 2] - pivot[2]
+        dot = ax * x + ay * y + az * z
+        cx, cy, cz = ay * z - az * y, az * x - ax * z, ax * y - ay * x
+        P[i] = pivot[0] + x * c + cx * s + ax * dot * (1 - c)
+        P[i + 1] = pivot[1] + y * c + cy * s + ay * dot * (1 - c)
+        P[i + 2] = pivot[2] + z * c + cz * s + az * dot * (1 - c)
+
+
+def apply_tip_pitch(bld, node, k):
+    """重力弧之后再下撇，保证最终角度精确；圆心随弧同步下沉。"""
+    req = getattr(bld, '_tip_pitch', None)
+    if not req:
+        return
+    start, pivot, dirv, ang = req
+    px, py, pz = pivot
+    py -= k * ((px - node[0]) ** 2 + (pz - node[2]) ** 2)
+    pitch_down(bld, start, (px, py, pz), dirv, ang)
 
 
 def sag_pts(A, B, load, segs=6):
@@ -361,7 +394,7 @@ def leaflet(blade, vein, base, u, up, L, W, col, fine=False):
 
 
 def divided_leaflet(blade, vein, pet, base, ld, L, W, start_ring=None, simple=False, col=None,
-                    droop=0.0, tipbend=0.0):
+                    droop=0.0, tipbend=0.0, tip_pitch=0.0):
     """短三级叶轴 + 近基着生的小羽片（叶柄极短）+ 较大的顶生小羽片。"""
     col = col or COL_LEAF
     ld = unit(ld)
@@ -374,8 +407,12 @@ def divided_leaflet(blade, vein, pet, base, ld, L, W, start_ring=None, simple=Fa
 
     if simple:
         bd = unit(add(ld, (0, yb(random.uniform(-0.20, 0.30)), 0)))
+        b0, v0 = len(blade.pos), len(vein.pos)
         leaflet(blade, vein, base, bd, roll_vec((0, 1, 0), bd, random.uniform(-0.6, 0.6)),
                 L * 0.95, W * 1.30, jitter(col, 0.010), fine=False)
+        if tip_pitch:
+            blade._tip_pitch = (b0, base, bd, tip_pitch)
+            vein._tip_pitch = (v0, base, bd, tip_pitch)
         return
     R = add(base, scale(ld, L * 0.5))
     sub_pts = sag_pts(base, R, 0.4 + tipbend)
@@ -394,12 +431,17 @@ def divided_leaflet(blade, vein, pet, base, ld, L, W, start_ring=None, simple=Fa
             leaflet(blade, vein, tip, pd, roll_vec((0, 1, 0), pd, random.uniform(-0.7, 0.7)),
                     plen, plen * 0.52, jitter(col, 0.010), fine=(plen < 0.20))
     pd = unit(add(ld, (0, yb(random.uniform(-0.22, 0.35)), 0)))
+    b0, v0 = len(blade.pos), len(vein.pos)
     leaflet(blade, vein, Rc, pd, roll_vec((0, 1, 0), pd, random.uniform(-0.6, 0.6)),
             W * 1.95, W * 0.62, jitter(col, 0.010), fine=False)
+    if tip_pitch:
+        blade._tip_pitch = (b0, Rc, pd, tip_pitch)
+        vein._tip_pitch = (v0, Rc, pd, tip_pitch)
 
 
 def compound_leaf(blade, vein, pet, node, az, size, rs, stemk=1.0,
-                  el=None, lenk=1.0, npairs=4, col=None, droop=0.0, tipbend=0.0):
+                  el=None, lenk=1.0, npairs=4, col=None, droop=0.0, tipbend=0.0,
+                  tip_pitch=0.0):
     col = col or COL_LEAF
     if el is None:
         el = random.uniform(8, 40)
@@ -444,7 +486,7 @@ def compound_leaf(blade, vein, pet, node, az, size, rs, stemk=1.0,
     ld = unit(add(ld, scale(cross(dr, ld), random.uniform(-0.15, 0.15))))
     divided_leaflet(blade, vein, pet, R1c, ld, 0.26 * size * lenk, 0.165 * size * lenk,
                     start_ring=rach_rings[-1], simple=(npairs * 2) in simple_ids, col=col,
-                    droop=droop, tipbend=tipbend)
+                    droop=droop, tipbend=tipbend, tip_pitch=tip_pitch)
 
 
 # ── 根：理想化长圆锥 + 纵向沟纹 + 横向皮孔突起 + 须根/痕 ─────────────────────
@@ -593,17 +635,19 @@ def build_root():
                for s in [i / 14 for i in range(15)]]
         wrinkled_tube(root, pts, r0, r1,
                       lerp(COL_ROOT, COL_ROOT_CREV, 0.35), sides=14, lobk=5, loba=0.09)
-    # 须根：下半部几条细根，微弯、末端收尖
+    # 须根：下半部几条细根，微弯、末端收尖；起点埋入主根保证相连
     for j in range(8):
         t0 = random.uniform(0.62, 0.94)
         phi0 = random.uniform(0, math.tau)
         base, R, _, _, _ = root_surf(t0, phi0)
+        ax = root_axis(t0)
+        base = sub(base, scale(unit(sub(base, ax)), 0.008))
         ln = random.uniform(0.09, 0.16)
         d = unit((math.cos(phi0) * 0.7, -0.75, math.sin(phi0) * 0.7))
         pts = [add(add(base, scale(d, ln * s)),
                    (0.015 * math.sin(s * 4 + j), -0.03 * ln * s * s, 0.015 * math.cos(s * 3 + j)))
                for s in [i / 10 for i in range(11)]]
-        wrinkled_tube(root, pts, 0.005, 0.0014, jitter(COL_ROOT_CREV, 0.008),
+        wrinkled_tube(root, pts, 0.006, 0.0014, jitter(COL_ROOT_CREV, 0.008),
                       sides=6, lobk=3, loba=0.05)
 
     # 根痕网格：横向皮孔痕（贴面、边缘渐隐的暗色短条）+ 须根断痕 + 芦头环痕
@@ -701,28 +745,33 @@ def make_material_maps(N=256):
     H = [[height(x / N, y / N) for x in range(N)] for y in range(N)]
     strength = 1.6
     # 根专用：纵向拉伸的皱沟 streaks + 横向皮孔短条 + 细横皱；u 向可平铺。
+    # 特写要清晰：根法线/粗糙度独立 1024²；梯度按 256 基线步长取，皱强度不随分辨率稀释。
     rn = _tile_noise(33)
-    r8, r16, r32, r64 = rn(8), rn(16), rn(32), rn(64)
+    r8, r16, r32, r64, r128 = rn(8), rn(16), rn(32), rn(64), rn(128)
     dash = [(random.uniform(0, 1), random.uniform(0.05, 0.95),
-             random.uniform(0.05, 0.09), random.uniform(0.006, 0.012),
-             random.uniform(0.35, 0.60)) for _ in range(26)]
+             random.uniform(0.03, 0.07), random.uniform(0.004, 0.009),
+             random.uniform(0.35, 0.70)) for _ in range(40)]
 
     def rheight(u, v):
         h = (0.50 * r16((u * 6) % 1, v * 0.8) + 0.28 * r32((u * 14) % 1, v * 1.6)
-             + 0.14 * r64((u * 30) % 1, v * 3.0))
-        h += 0.05 * math.sin(v * 140 + 2 * r8(u, v))
+             + 0.14 * r64((u * 30) % 1, v * 3.0) + 0.08 * r128((u * 60) % 1, v * 6.0))
+        h += 0.05 * math.sin(v * 140 + 2 * r8(u, v)) + 0.02 * math.sin(v * 320 + 3 * r16(u, v))
         for u0, v0, wu, wv, amp in dash:
             du = (u - u0 + 0.5) % 1 - 0.5
+            if du > 3 * wu or du < -3 * wu:
+                continue
             dv = v - v0
+            if dv > 3 * wv or dv < -3 * wv:
+                continue
             h += amp * math.exp(-((du / wu) ** 2 + (dv / wv) ** 2))
         return h
-    RH = [[rheight(x / N, y / N) for x in range(N)] for y in range(N)]
-    rstrength = 2.4
+    RN = 1024
+    RH = [[rheight(x / RN, y / RN) for x in range(RN)] for y in range(RN)]
+    rstrength = 3.2
+    rstep = RN // N
     base_rows, norm_rows, mr_rows, leaf_rows = [], [], [], []
-    rnorm_rows, rrough_rows = [], []
     for y in range(N):
         br, nr, mr, lr = bytearray(), bytearray(), bytearray(), bytearray()
-        rnr, rrr = bytearray(), bytearray()
         for x in range(N):
             u, v = x / N, y / N
             m = 0.96 + 0.04 * n4(u, v)
@@ -740,8 +789,17 @@ def make_material_maps(N=256):
             rl = 0.55 + 0.10 * (n8(u, v) - .5) * 2 + 0.04 * (n32(u, v) - .5) * 2
             rl = max(0.42, min(0.70, rl))
             lr += bytes((0, int(rl * 255), 0))
-            rdx = (RH[y][(x + 1) % N] - RH[y][(x - 1) % N]) * rstrength
-            rdy = (RH[(y + 1) % N][x] - RH[(y - 1) % N][x]) * rstrength
+        base_rows.append(bytes(br))
+        norm_rows.append(bytes(nr))
+        mr_rows.append(bytes(mr))
+        leaf_rows.append(bytes(lr))
+    rnorm_rows, rrough_rows = [], []
+    for y in range(RN):
+        rnr, rrr = bytearray(), bytearray()
+        for x in range(RN):
+            u, v = x / RN, y / RN
+            rdx = (RH[y][(x + rstep) % RN] - RH[y][(x - rstep) % RN]) * rstrength
+            rdy = (RH[(y + rstep) % RN][x] - RH[(y - rstep) % RN][x]) * rstrength
             rinv = 1 / math.sqrt(rdx * rdx + rdy * rdy + 1)
             rnr += bytes((int((-rdx * rinv * .5 + .5) * 255),
                           int((-rdy * rinv * .5 + .5) * 255),
@@ -749,15 +807,11 @@ def make_material_maps(N=256):
             rr = 0.92 + 0.05 * (r8(u, v) - .5) * 2 + 0.02 * (r32((u * 8) % 1, v * 2) - .5) * 2
             rr = max(0.86, min(0.98, rr))
             rrr += bytes((0, int(rr * 255), 0))
-        base_rows.append(bytes(br))
-        norm_rows.append(bytes(nr))
-        mr_rows.append(bytes(mr))
-        leaf_rows.append(bytes(lr))
         rnorm_rows.append(bytes(rnr))
         rrough_rows.append(bytes(rrr))
     return (_png(N, N, base_rows), _png(N, N, norm_rows),
             _png(N, N, mr_rows), _png(N, N, leaf_rows),
-            _png(N, N, rnorm_rows), _png(N, N, rrough_rows))
+            _png(RN, RN, rnorm_rows), _png(RN, RN, rrough_rows))
 
 
 def uv_for(name, pos):
@@ -857,10 +911,13 @@ def write_glb(path, g, mesh_data):
             mat = g['materials'][m['primitives'][0]['material']]
             mat.setdefault('pbrMetallicRoughness', {})['roughnessTexture'] = {'index': 3}
         elif m['name'] in ('root', 'rootScar'):
-            # 根：专用皱沟法线 + 高粗糙度（哑光土质），去掉塑料高光
+            # 根：专用皱沟法线 + 高粗糙度（哑光土质），去掉塑料高光。
+            # normalTexture 必须放进 pbrMetallicRoughness：查看器按 md.normalTexture
+            # 读取（md=pbr），放在材质顶层会被忽略而回退到通用 256² 法线，特写发糊。
             mat = g['materials'][m['primitives'][0]['material']]
-            mat['normalTexture'] = {'index': 4}
-            mat.setdefault('pbrMetallicRoughness', {})['roughnessTexture'] = {'index': 5}
+            pbr = mat.setdefault('pbrMetallicRoughness', {})
+            pbr['normalTexture'] = {'index': 4}
+            pbr['roughnessTexture'] = {'index': 5}
     jb = json.dumps(out, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
     jb += b' ' * ((-len(jb)) % 4)
     bb = bin_blob + b'\0' * ((-len(bin_blob)) % 4)
@@ -961,10 +1018,13 @@ def main():
             tb, tv = (bladeTop, veinTop) if upper else (blade, veinB)
         compound_leaf(tb, tv, tb, nd, az, s, rs, stemk=0.75, el=el, lenk=lk,
                       npairs=(2 if upper else 3), col=col, droop=droop,
-                      tipbend=(0.0 if upper else TIP_BEND))
+                      tipbend=(0.0 if upper else TIP_BEND),
+                      tip_pitch=(math.radians(TIP_PITCH_DEG) if fourth else 0.0))
         if fourth:
             gravity_arc(tb, nd, GBEND)
             gravity_arc(tv, nd, GBEND)
+            apply_tip_pitch(tb, nd, GBEND)
+            apply_tip_pitch(tv, nd, GBEND)
             merge_builder(blade, tb)
             merge_builder(veinB, tv)
     # 枝生小叶：着生点/方向取自原模型几何（第 4 层侧枝上），保持原位
