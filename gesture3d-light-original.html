@@ -14879,7 +14879,7 @@ function maybeShowOnboard() {
       const seg = location.pathname.replace(/\/+$/, '').split('/').pop();
       if (seg === 'oracle' || seg === 'herb') forcedMode = seg;
       // 灯光对照页默认直接进入中药展厅，省得再拼 ?mode=herb
-      if (!forcedMode && /gesture3d-light-original\.html$/.test(location.pathname)) forcedMode = 'herb';
+      if (!forcedMode && /gesture3d-light-.*\.html$/.test(location.pathname)) forcedMode = 'herb';
     }
   } catch (e) {}
   if (forcedMode === 'oracle' || forcedMode === 'herb') {
