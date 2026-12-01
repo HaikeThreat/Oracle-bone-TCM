@@ -11052,7 +11052,7 @@ document.addEventListener('click', e => {
   if (e.target.closest('#herbCard, #herbPop, #topbar, #bar, #partModal, #procModal, #structViewer, #herbLabels, #realLabels, #label, #medPart, #medUse, #medHint, #sections')) return;
   herbCardFolded = true;
   renderHerbCard();
-});
+}, true);
 // 窗口缩放会改变卡片与内容区高度：重算底部渐隐，避免"内容被截断却没有任何提示"。
 let herbPaneRszTimer = 0;
 window.addEventListener('resize', () => {
