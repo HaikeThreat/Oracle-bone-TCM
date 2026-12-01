@@ -11042,6 +11042,17 @@ function renderHerbCard() {
   if (pane) requestAnimationFrame(() => pane.classList.toggle('more', pane.scrollHeight - pane.clientHeight > 4));
   renderHerbMenu();
 }
+// 手机竖屏：点页面空白处也能收起展开的介绍卡片（不必再点右上角小鱼）。
+document.addEventListener('click', e => {
+  if (!(e.target instanceof Element)) return;
+  if (!isMobilePortrait() || herbCardFolded) return;
+  if (!document.body.classList.contains('herb-mode') || document.body.classList.contains('part-open')) return;
+  const card = document.getElementById('herbCard');
+  if (!card || card.classList.contains('folded')) return;
+  if (e.target.closest('#herbCard, #herbPop, #topbar, #bar, #partModal, #procModal, #structViewer, #herbLabels, #realLabels, #label, #medPart, #medUse, #medHint, #sections')) return;
+  herbCardFolded = true;
+  renderHerbCard();
+});
 // 窗口缩放会改变卡片与内容区高度：重算底部渐隐，避免"内容被截断却没有任何提示"。
 let herbPaneRszTimer = 0;
 window.addEventListener('resize', () => {
