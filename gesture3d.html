@@ -10017,15 +10017,15 @@ function baizhiStudioLights(lights) {
   for (const L of lights.children) {
     if (L.isAmbientLight) L.intensity = 0.92;
     else if (L.isDirectionalLight && L.userData.baseI === 2.0) {
-      L.userData.baseI = 2.16; L.intensity = 2.16; L.position.set(2.3, 4.1, 2.8);
+      L.userData.baseI = 1.8; L.intensity = 1.8; L.position.set(2.3, 4.1, 2.8);
     } else if (L.isDirectionalLight && L.userData.baseI === 0.75) {
       L.userData.baseI = 0.7; L.intensity = 0.7;
     }
   }
   const rim = new THREE.DirectionalLight(0xdfe9ff, 0.4);
   rim.position.set(-2.0, 3.0, -4.0); rim.userData.baseI = 0.4; lights.add(rim);
-  const top = new THREE.DirectionalLight(0xffe6b8, 0.14);
-  top.position.set(0.5, 5.0, -1.0); top.userData.baseI = 0.14; lights.add(top);
+  const top = new THREE.DirectionalLight(0xffe6b8, 0.0);
+  top.position.set(0.5, 5.0, -1.0); top.userData.baseI = 0.0; lights.add(top);
 }
 
 // 地面暖光贴片：三七和雪上一枝蒿共用同一套画法/材质参数，
