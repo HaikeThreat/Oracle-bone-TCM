@@ -22,11 +22,7 @@ base = os.path.dirname(os.path.abspath(__file__))
 out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(base, "dist")
 
 # 站点根文件
-ROOT_FILES = ["index.html", "gesture3d.html", "gesture3d-light-original.html",
-              "gesture3d-light-current.html", "gesture3d-light-top0.html",
-              "gesture3d-light-key18.html",
-              "gesture3d-light-top0-key18.html",
-              "gesture3d-light-top026-key216.html",
+ROOT_FILES = ["index.html", "gesture3d.html",
               "favicon.ico", "favicon.png", "apple-touch-icon.png",
               "favicon-20261201.ico", "favicon-20261201.png",
               "apple-touch-icon-20261201.png",
