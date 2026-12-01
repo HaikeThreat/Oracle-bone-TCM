@@ -10189,7 +10189,7 @@ function buildRealBaizhi(buf, state = REAL) {
       // 叶片/叶脉：略低于常量的粗糙度 + 略强的法线起伏，保留一点蜡质高光与
       // 叶脉反射，但克制在"比默认稍强"的程度，避免过曝。
       if (realPartFromName(meshDef.name) === 'leaf') {
-        mat.roughness = 0.9;
+        mat.roughness = 0.92;
         mat.normalScale.set(1.12, 1.12);
       }
       const mesh = new THREE.Mesh(geo, mat);
