@@ -8309,33 +8309,103 @@ function pvSectionBaizhiRoot() {
   const S = 640, cv = document.createElement('canvas');
   cv.width = cv.height = S;
   const g = cv.getContext('2d'), cx = S / 2, cy = S / 2, R = S * .465;
-  const body = g.createRadialGradient(cx - R * .12, cy - R * .10, R * .03, cx, cy, R);
-  body.addColorStop(0, '#fffdf4'); body.addColorStop(.62, '#eee9d8');
-  body.addColorStop(.88, '#d8d0b9'); body.addColorStop(1, '#8b6a45');
-  g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fillStyle = body; g.fill();
-  g.save(); g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.clip();
-  for (let i = 0; i < 520; i++) {
-    const a = Math.random() * Math.PI * 2, r0 = R * (.08 + Math.random() * .78), len = R * (.01 + Math.random() * .05);
-    g.beginPath(); g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
-    g.lineTo(cx + Math.cos(a + .02) * (r0 + len), cy + Math.sin(a + .02) * (r0 + len));
-    g.strokeStyle = 'rgba(130,110,78,' + (.04 + Math.random() * .08) + ')'; g.lineWidth = .6 + Math.random(); g.stroke();
+  // 真实白芷饮片：白色粉质木部 + 一圈略微起伏的棕色形成层环 +
+  // 皮部油点 + 很薄的棕色栓皮。避免同心生长轮和两圈“双环”感。
+  const ringPath = (radius, amp1, amp2, ph1, ph2) => {
+    g.beginPath();
+    for (let i = 0; i <= 180; i++) {
+      const a = i / 180 * Math.PI * 2;
+      const r = radius * (1 + amp1 * Math.sin(7 * a + ph1) + amp2 * Math.sin(13 * a + ph2));
+      const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+      i ? g.lineTo(x, y) : g.moveTo(x, y);
+    }
+    g.closePath();
+  };
+  const cambiumR = a => R * (.69 + .018 * Math.sin(7 * a + .8) + .008 * Math.sin(13 * a - .6));
+  const cambiumPath = () => {
+    g.beginPath();
+    for (let i = 0; i <= 180; i++) {
+      const a = i / 180 * Math.PI * 2, r = cambiumR(a);
+      const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+      i ? g.lineTo(x, y) : g.moveTo(x, y);
+    }
+    g.closePath();
+  };
+  // 外圈薄栓皮
+  ringPath(R, .010, .005, .5, -1.2);
+  g.fillStyle = '#5b3d24'; g.fill();
+  // 皮部底色
+  ringPath(R * .945, .010, .005, .7, 1.5);
+  const phloem = g.createRadialGradient(cx - R * .05, cy - R * .04, R * .05, cx, cy, R * .95);
+  phloem.addColorStop(0, '#faf6ea'); phloem.addColorStop(.72, '#f1ecdc'); phloem.addColorStop(1, '#e8e1cd');
+  g.fillStyle = phloem; g.fill();
+  // 木部：形成层以内更白
+  cambiumPath();
+  const xylem = g.createRadialGradient(cx - R * .04, cy - R * .03, R * .02, cx, cy, R * .70);
+  xylem.addColorStop(0, '#fffdf7'); xylem.addColorStop(.72, '#fdfaf0'); xylem.addColorStop(1, '#f8f2e2');
+  g.fillStyle = xylem; g.fill();
+  // 木部放射纹
+  g.save(); cambiumPath(); g.clip();
+  for (let i = 0; i < 220; i++) {
+    const a = Math.random() * Math.PI * 2, r1 = R * (.03 + Math.random() * .64);
+    g.beginPath(); g.moveTo(cx + Math.cos(a) * R * .02, cy + Math.sin(a) * R * .02);
+    g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    g.strokeStyle = 'rgba(145,112,72,' + (.035 + Math.random() * .10) + ')';
+    g.lineWidth = .55 + Math.random() * 1.1; g.stroke();
   }
-  g.beginPath(); g.arc(cx, cy, R * .74, 0, Math.PI * 2);
-  g.strokeStyle = 'rgba(112,72,38,.72)'; g.lineWidth = R * .028; g.stroke();
-  for (let i = 0; i < 240; i++) {
-    const a = Math.random() * Math.PI * 2, r = R * (.42 + Math.random() * .48), rr = .8 + Math.random() * 2.2;
-    g.beginPath(); g.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, rr, 0, Math.PI * 2);
-    g.fillStyle = 'rgba(112,72,38,' + (.10 + Math.random() * .22) + ')'; g.fill();
+  for (let i = 0; i < 34; i++) {
+    const a = Math.random() * Math.PI * 2, r1 = R * (.18 + Math.random() * .50);
+    g.beginPath(); g.moveTo(cx + Math.cos(a) * R * .05, cy + Math.sin(a) * R * .05);
+    g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    g.strokeStyle = 'rgba(120,88,52,' + (.10 + Math.random() * .12) + ')';
+    g.lineWidth = 1.2 + Math.random() * 1.4; g.stroke();
   }
   g.restore();
-  g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.strokeStyle = '#6f4c2e'; g.lineWidth = R * .05; g.stroke();
+  // 皮部放射纹
+  g.save(); ringPath(R * .945, .010, .005, .7, 1.5); g.clip();
+  for (let i = 0; i < 130; i++) {
+    const a = Math.random() * Math.PI * 2, r0 = cambiumR(a) * 1.02, r1 = R * (.93 + Math.random() * .015);
+    g.beginPath(); g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+    g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    g.strokeStyle = 'rgba(150,118,78,' + (.03 + Math.random() * .07) + ')';
+    g.lineWidth = .5 + Math.random(); g.stroke();
+  }
+  // 皮部油点（主要在形成层以外的皮部）
+  for (let i = 0; i < 180; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const r0 = cambiumR(a) * 1.04, r1 = R * .935;
+    const r = r0 + Math.random() * Math.max(0, r1 - r0);
+    const rr = .7 + Math.random() * 2.0;
+    g.beginPath(); g.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, rr, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(118,72,28,' + (.12 + Math.random() * .28) + ')'; g.fill();
+  }
+  g.restore();
+  // 木部少量油点/髓
+  g.save(); cambiumPath(); g.clip();
+  for (let i = 0; i < 44; i++) {
+    const a = Math.random() * Math.PI * 2, r = R * (.10 + Math.random() * .52), rr = .5 + Math.random() * 1.2;
+    g.beginPath(); g.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, rr, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(118,72,28,' + (.06 + Math.random() * .12) + ')'; g.fill();
+  }
+  g.restore();
+  const pith = g.createRadialGradient(cx, cy, 0, cx, cy, R * .055);
+  pith.addColorStop(0, 'rgba(214,196,158,.55)'); pith.addColorStop(1, 'rgba(214,196,158,0)');
+  g.beginPath(); g.arc(cx, cy, R * .055, 0, Math.PI * 2); g.fillStyle = pith; g.fill();
+  // 形成层环：一条略起伏的棕线，不是同心双环
+  cambiumPath();
+  g.strokeStyle = 'rgba(96,58,28,.78)'; g.lineWidth = R * .018; g.stroke();
+  cambiumPath();
+  g.strokeStyle = 'rgba(130,88,48,.18)'; g.lineWidth = R * .045; g.stroke();
+  // 外缘细边
+  ringPath(R, .010, .005, .5, -1.2);
+  g.strokeStyle = 'rgba(57,37,21,.92)'; g.lineWidth = R * .022; g.stroke();
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true;
   const capMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false });
-  const sideMat = new THREE.MeshStandardMaterial({ color: 0x80603e, roughness: .98, metalness: 0, transparent: true, opacity: .96 });
+  const sideMat = new THREE.MeshStandardMaterial({ color: 0x7a5838, roughness: .98, metalness: 0, transparent: true, opacity: .96 });
   const m = new THREE.Mesh(new THREE.CylinderGeometry(.38, .38, .06, 72, 1, false), [sideMat, capMat, capMat]);
   m.rotation.x = Math.PI / 2;
   const grp = new THREE.Group(); grp.add(m);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(.383, .010, 8, 80), new THREE.MeshBasicMaterial({ color: 0x5c3d24 }));
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(.382, .006, 8, 80), new THREE.MeshBasicMaterial({ color: 0x5c3d24 }));
   rim.position.z = .04; grp.add(rim); grp.position.set(2.02, -.30, .12); grp.userData.real = true;
   return grp;
 }
