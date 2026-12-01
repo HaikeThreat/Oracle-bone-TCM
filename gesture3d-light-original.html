@@ -14891,6 +14891,9 @@ function maybeShowOnboard() {
     // 立即切到入口页选定的展厅：此函数现在在首帧之前调用，
     // 若延迟到 rAF 再切，中药入口会先露出甲骨文粒子再被切走。
     if (typeof setSection === 'function') setSection(forcedMode);
+    if (forcedMode === 'herb' && /gesture3d-light-(original|top0)\.html$/.test(location.pathname)) {
+      setTimeout(() => { try { setHerb('baizhi'); } catch (e) {} }, 0);
+    }
     return;
   }
   // 【无 mode 直接打开主页面】展厅选择已交给独立入口页 index.html：
