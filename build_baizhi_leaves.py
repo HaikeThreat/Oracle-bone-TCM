@@ -494,6 +494,8 @@ def compound_leaf(blade, vein, pet, node, az, size, rs, stemk=1.0,
 # 纵皱纹、横向皮孔样突起、棕色油点与须根痕；绝不输出光滑塑料圆锥。
 ROOT_TOP = 0.130
 ROOT_LEN = 1.230
+# 根顶端保持原来的细度、与茎基匹配；顶端只做横切面，不整体截粗。
+ROOT_TRIM = 0.0
 COL_ROOT = (0.112, 0.066, 0.030)
 COL_ROOT_RIDGE = (0.170, 0.108, 0.055)
 COL_ROOT_CREV = (0.052, 0.030, 0.014)
@@ -507,16 +509,22 @@ ROOT_GROOVE = []
 
 
 def root_axis(t):
-    return (0.007 + 0.063 * t + 0.020 * math.sin(math.pi * t * 0.9),
-            ROOT_TOP - ROOT_LEN * t,
-            -0.004 - 0.037 * t - 0.010 * math.sin(math.pi * t))
+    # 标准植物样本：主根轴线 vertical，不随 t 漂移；顶端平切面贴近茎基中心，
+    # 正视图不倾斜，俯视时是一整块横切面。
+    return (0.0114, ROOT_TOP - ROOT_LEN * t, -0.0062)
+
+
+def _root_u(t):
+    """把截断后的 t 映射回原锥形参数：顶端对应原 10% 处。"""
+    return ROOT_TRIM + (1 - ROOT_TRIM) * t
 
 
 def root_radius(t):
-    if t < 0.32:
-        return 0.042 + 0.103 * math.sin(min(1.0, t / 0.32) * math.pi / 2) ** 1.2
-    u = (t - 0.32) / 0.68
-    return 0.004 + 0.141 * (1 - u) ** 1.35
+    u = _root_u(t)
+    if u < 0.32:
+        return 0.042 + 0.103 * math.sin(min(1.0, u / 0.32) * math.pi / 2) ** 1.2
+    v = (u - 0.32) / 0.68
+    return 0.004 + 0.141 * (1 - v) ** 1.35
 
 
 def _wrap_d(a, b):
@@ -526,26 +534,28 @@ def _wrap_d(a, b):
 
 def root_surf(t, phi):
     """返回 (位置, 半径, 脊度, 沟度, 皮孔度)，供主根网格与根痕贴面共用。"""
+    u = _root_u(t)
     r = root_radius(t)
-    lob = (1 + 0.034 * math.sin(5 * phi + 2.7 * t + 0.6 * math.sin(t * 5.0))
-           + 0.018 * math.sin(9 * phi - 3.4 * t + 1.3)
-           + 0.010 * math.sin(17 * phi + 6.0 * t)
-           + 0.011 * math.sin(29 * phi + 4.0 * t + 0.8 * math.sin(t * 9.0))
-           + 0.006 * math.sin(31 * phi - 5.0 * t + 2.1))
-    tr = (1 + 0.009 * math.sin(t * 110 + 1.5 * _R_N8(phi / math.tau, (t * 3) % 1))
-          + 0.006 * math.sin(t * 67 + phi * 2.0)
-          + 0.020 * math.sin(t * 160) * math.exp(-t / 0.10))
+    lob = (1 + 0.034 * math.sin(5 * phi + 2.7 * u + 0.6 * math.sin(u * 5.0))
+           + 0.018 * math.sin(9 * phi - 3.4 * u + 1.3)
+           + 0.010 * math.sin(17 * phi + 6.0 * u)
+           + 0.011 * math.sin(29 * phi + 4.0 * u + 0.8 * math.sin(u * 9.0))
+           + 0.006 * math.sin(31 * phi - 5.0 * u + 2.1))
+    # 顶端 0–0.14 段淡出横向皱环：避免俯视时像树桩年轮；中下部保留皮纹。
+    tw = min(1.0, max(0.0, (u - 0.02) / 0.12))
+    tr = (1 + tw * (0.009 * math.sin(u * 110 + 1.5 * _R_N8(phi / math.tau, (u * 3) % 1))
+                    + 0.006 * math.sin(u * 67 + phi * 2.0)))
     lent = 0.0
     for tl, pl, amp, wl, wt in ROOT_LENT:
-        dt = (t - tl) / wt
+        dt = (u - tl) / wt
         if abs(dt) < 3:
             dp = _wrap_d(phi, pl) / wl
             lent += amp * math.exp(-(dp * dp + dt * dt))
     groove = 0.0
     for pg, wander, width, depth in ROOT_GROOVE:
-        dp = _wrap_d(phi, pg + wander * math.sin(t * 4.0 + pg)) / width
+        dp = _wrap_d(phi, pg + wander * math.sin(u * 4.0 + pg)) / width
         groove -= depth * math.exp(-dp * dp)
-    nz = 0.016 * (_R_N16((phi / math.tau * 3) % 1, (t * 6) % 1) - 0.5) * 2
+    nz = 0.016 * (_R_N16((phi / math.tau * 3) % 1, (u * 6) % 1) - 0.5) * 2
     R = r * (lob * tr + lent + groove + nz)
     ax = root_axis(t)
     p = (ax[0] + math.cos(phi) * R, ax[1], ax[2] + math.sin(phi) * R)
@@ -559,6 +569,82 @@ def root_color(ridge, crev, lentf, t, phi):
     c = lerp(c, COL_ROOT_CREV, 0.25 * t * t)          # 下端须根区略深
     m = 0.006 * math.sin(t * 23 + phi * 3) * math.sin(t * 7 - phi * 5)
     return jitter(tuple(min(1.0, max(0.0, v + m)) for v in c), 0.006)
+
+
+# 根顶端横切面：真实白芷饮片的结构 —— 白色粉质木部、棕色形成层环、
+# 细放射纹、皮部油点、外圈棕色栓皮。不用同心生长轮。
+ROOT_CUT_DOTS = []
+
+
+def root_cut_color(rho, phi):
+    c = (0.82, 0.78, 0.66) if rho < 0.70 else (0.75, 0.71, 0.58)
+    # 木部放射纹（从中心到形成层）：细 + 少量粗射线
+    if rho < 0.71:
+        fine = max(0.0, math.sin(phi * 144 + 0.9 * math.sin(phi * 7 + 1.2))) ** 16
+        coarse = max(0.0, math.sin(phi * 56 + 0.5 * math.sin(phi * 3 + 0.4))) ** 10
+        fade = max(0.0, 1 - (rho / 0.71) ** 2)
+        c = lerp(c, (0.38, 0.30, 0.18), (0.10 * fine + 0.32 * coarse) * fade)
+    # 中心小髓
+    if rho < 0.05:
+        c = lerp(c, (0.58, 0.48, 0.32), (1 - rho / 0.05) * 0.7)
+    # 形成层环：略微起伏，不是完美同心圆
+    rc = 0.705 + 0.018 * math.sin(7 * phi + 0.9) + 0.010 * math.sin(13 * phi - 0.4)
+    d = abs(rho - rc)
+    if d < 0.045:
+        c = lerp(c, (0.13, 0.065, 0.018), (1 - d / 0.045) ** 0.6 * 0.98)
+    # 皮部/木部油点
+    for dr, dp, amp, sig in ROOT_CUT_DOTS:
+        dd = _wrap_d(phi, dp) / sig
+        drr = (rho - dr) / sig
+        if abs(dd) < 3 and abs(drr) < 3:
+            c = lerp(c, (0.27, 0.13, 0.025), amp * math.exp(-(dd * dd + drr * drr)))
+    # 少量径向收缩裂纹
+    crack = max(0.0, math.sin(phi * 9 + 0.6 * math.sin(phi * 4 + 1.1))) ** 30
+    if rho < 0.70:
+        c = lerp(c, (0.30, 0.24, 0.15), 0.35 * crack * (1 - rho / 0.70))
+    # 外圈栓皮
+    if rho > 0.91:
+        t = min(1.0, (rho - 0.91) / 0.09)
+        c = lerp(c, (0.060, 0.033, 0.015), t ** 0.8)
+    m = 0.015 * math.sin(phi * 19 + rho * 37) + 0.010 * math.sin(phi * 31 - rho * 61)
+    return tuple(min(1.0, max(0.0, v + m)) for v in c)
+
+
+def slice_cap(b, center, outs, ytop):
+    """高密度圆盘切面：外圈由 outs 给定，颜色用 root_cut_color。"""
+    NA, NC = 256, 48
+    c0 = center
+    center_i = b.vert((c0[0], ytop, c0[2]), root_cut_color(0.0, 0.0))
+    rings = []
+    for j in range(1, NC + 1):
+        rho = j / NC
+        row = []
+        for k in range(NA):
+            phi = k / NA * math.tau
+            p = outs[k]
+            q = (c0[0] + (p[0] - c0[0]) * rho, ytop, c0[2] + (p[2] - c0[2]) * rho)
+            row.append(b.vert(q, root_cut_color(rho, phi)))
+        rings.append(row)
+    for k in range(NA):
+        b.tri(center_i, rings[0][(k + 1) % NA], rings[0][k])
+    for j in range(NC - 1):
+        for k in range(NA):
+            k2 = (k + 1) % NA
+            b.tri(rings[j][k], rings[j][k2], rings[j + 1][k2])
+            b.tri(rings[j][k], rings[j + 1][k2], rings[j + 1][k])
+
+
+def root_cut_cap(b):
+    """根顶端原始粗细的白色横切面。它直接并进 root 网格，和根侧共用
+    同一材质/同一网格，局部特写与整株是同一块根。"""
+    c0 = root_axis(0.0)
+    NA = 256
+    outs = []
+    for k in range(NA):
+        phi = k / NA * math.tau
+        p, _, _, _, _ = root_surf(0.0, phi)
+        outs.append(p)
+    slice_cap(b, c0, outs, ROOT_TOP + 0.00015)
 
 
 def wrinkled_tube(b, pts, r0, r1, col, sides=12, lobk=4, loba=0.05):
@@ -594,7 +680,7 @@ def wrinkled_tube(b, pts, r0, r1, col, sides=12, lobk=4, loba=0.05):
 
 
 def build_root():
-    global _R_N8, _R_N16, ROOT_LENT, ROOT_GROOVE
+    global _R_N8, _R_N16, ROOT_LENT, ROOT_GROOVE, ROOT_CUT_DOTS
     _rn = _tile_noise(21)
     _R_N8, _R_N16 = _rn(8), _rn(16)
     rr = random.Random(77)
@@ -604,6 +690,13 @@ def build_root():
     ROOT_GROOVE = [(rr.uniform(0, math.tau), rr.uniform(0.10, 0.22),
                     rr.uniform(0.035, 0.055), rr.uniform(0.020, 0.032))
                    for _ in range(7)]
+    rd = random.Random(91)
+    ROOT_CUT_DOTS = ([(rd.uniform(0.74, 0.92), rd.uniform(0, math.tau),
+                       rd.uniform(0.16, 0.30), rd.uniform(0.040, 0.060))
+                      for _ in range(150)]
+                     + [(rd.uniform(0.12, 0.62), rd.uniform(0, math.tau),
+                         rd.uniform(0.05, 0.12), rd.uniform(0.030, 0.050))
+                        for _ in range(60)])
     root, scar = Builder(), Builder()
     NT, NR = 180, 72
     grid = []
@@ -620,7 +713,7 @@ def build_root():
             k2 = (k + 1) % NR
             root.tri(grid[i][k], grid[i][k2], grid[i + 1][k2])
             root.tri(grid[i][k], grid[i + 1][k2], grid[i + 1][k])
-    root.cap(grid[0], COL_ROOT_CREV)
+    root_cut_cap(root)           # 原始根颈粗细的白色横切面
     root.cap(grid[-1], COL_ROOT_CREV)
 
     # 支根：上部一条较壮的分叉 + 中部一条细支根；起点埋入主根、表面带棱脊
@@ -645,7 +738,8 @@ def build_root():
         ln = random.uniform(0.09, 0.16)
         d = unit((math.cos(phi0) * 0.7, -0.75, math.sin(phi0) * 0.7))
         pts = [add(add(base, scale(d, ln * s)),
-                   (0.015 * math.sin(s * 4 + j), -0.03 * ln * s * s, 0.015 * math.cos(s * 3 + j)))
+                   (0.015 * (math.sin(s * 4 + j) - math.sin(j)), -0.03 * ln * s * s,
+                    0.015 * (math.cos(s * 3 + j) - math.cos(j))))
                for s in [i / 10 for i in range(11)]]
         wrinkled_tube(root, pts, 0.006, 0.0014, jitter(COL_ROOT_CREV, 0.008),
                       sides=6, lobk=3, loba=0.05)
@@ -745,7 +839,7 @@ def make_material_maps(N=256):
     H = [[height(x / N, y / N) for x in range(N)] for y in range(N)]
     strength = 1.6
     # 根专用：纵向拉伸的皱沟 streaks + 横向皮孔短条 + 细横皱；u 向可平铺。
-    # 特写要清晰：根法线/粗糙度独立 1024²；梯度按 256 基线步长取，皱强度不随分辨率稀释。
+    # 根法线/粗糙度独立分辨率：1024²（按 A/B 对照条件固定为 1024）。
     rn = _tile_noise(33)
     r8, r16, r32, r64, r128 = rn(8), rn(16), rn(32), rn(64), rn(128)
     dash = [(random.uniform(0, 1), random.uniform(0.05, 0.95),
@@ -767,7 +861,8 @@ def make_material_maps(N=256):
         return h
     RN = 1024
     RH = [[rheight(x / RN, y / RN) for x in range(RN)] for y in range(RN)]
-    rstrength = 3.2
+    # 根专用法线贴图的皱沟强度：按 A/B 结论取 1.0。
+    rstrength = 1.0
     rstep = RN // N
     base_rows, norm_rows, mr_rows, leaf_rows = [], [], [], []
     for y in range(N):
