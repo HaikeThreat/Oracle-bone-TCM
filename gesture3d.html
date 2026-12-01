@@ -10214,6 +10214,63 @@ const GLB_MODELS = {
   sanqi:  { glb: 'sanqi_model.glb',  fallback: 'sanqi_model_fallback.js',  prefix: 'SANQI',  build: buildRealSanqi },
   baizhi: { glb: 'baizhi_model.glb', fallback: 'baizhi_model_fallback.js', prefix: 'BAIZHI', build: buildRealBaizhi },
 };
+// 白芷大模型只在后台“静默取回”，不提前解析/建网格；存进 Cache Storage，
+// 点选时直接从本地缓存拿，不重复下载，也不再卡住当前的三七点击。
+const MODEL_CACHE = 'ob-models-v1';
+function modelUrl(key) {
+  const cfg = GLB_MODELS[key];
+  return 'libs/' + cfg.glb + (typeof ASSET_V === 'undefined' ? '' : '?v=' + ASSET_V);
+}
+function isGlbBuffer(buf) {
+  if (!buf || buf.byteLength < 12) return false;
+  const b = new Uint8Array(buf, 0, 4);
+  return b[0] === 0x67 && b[1] === 0x6c && b[2] === 0x54 && b[3] === 0x46; // glTF
+}
+async function pruneModelCache(cache, keepUrl) {
+  if (!/\/libs\/baizhi_model\.glb/.test(keepUrl)) return;
+  try {
+    for (const req of await cache.keys()) {
+      if (/\/libs\/baizhi_model\.glb/.test(req.url) && req.url !== keepUrl) await cache.delete(req);
+    }
+  } catch (e) {}
+}
+async function fetchModelBuffer(key, state) {
+  if (location.protocol === 'file:') return loadEmbeddedModel(key);
+  const url = modelUrl(key);
+  // 若后台预取正在跑，等它落盘；避免同一模型下载两次。
+  if (state && state.prefetch) {
+    try { await state.prefetch; } catch (e) {}
+  }
+  if (typeof caches !== 'undefined') {
+    try {
+      const hit = await caches.match(url);
+      if (hit) {
+        const buf = await hit.arrayBuffer();
+        if (isGlbBuffer(buf)) return buf;
+        const cache = await caches.open(MODEL_CACHE);
+        await cache.delete(url);
+      }
+    } catch (e) {}
+  }
+  try {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const ct = (r.headers.get('content-type') || '').toLowerCase();
+    if (ct && !/gltf-binary|octet-stream/.test(ct)) throw new Error('bad content-type ' + ct);
+    const buf = await r.arrayBuffer();
+    if (!isGlbBuffer(buf)) throw new Error('bad GLB header');
+    if (typeof caches !== 'undefined') {
+      try {
+        const cache = await caches.open(MODEL_CACHE);
+        await cache.put(url, new Response(buf, { headers: { 'Content-Type': 'model/gltf-binary' } }));
+        pruneModelCache(cache, url);
+      } catch (e) {}
+    }
+    return buf;
+  } catch (e) {
+    return loadEmbeddedModel(key);
+  }
+}
 function modelB64ToBuffer(b64, prefix) {
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
@@ -10245,15 +10302,9 @@ function loadRealModel(state, key) {
   if (state.mesh) return Promise.resolve(state.mesh);
   if (state.loading) return state.loading;
   const cfg = GLB_MODELS[key];
-  // ?v= 走 ASSET_V：libs/ 是长缓存，换模型后必须能拿到新文件
-  const url = 'libs/' + cfg.glb + (typeof ASSET_V === 'undefined' ? '' : '?v=' + ASSET_V);
-  // file:// 不走 fetch（必然 CORS 报错、控制台一片红），直接用内嵌副本；
-  // http(s) 正常 fetch，失败（404、离线、缓存里是坏文件）时再回退内嵌副本。
-  const first = location.protocol === 'file:'
-    ? loadEmbeddedModel(key)
-    : fetch(url)
-        .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
-        .catch(() => loadEmbeddedModel(key));
+  // file:// 走内嵌副本；http(s) 先读后台预取写进 Cache Storage 的副本，
+  // 再退回网络，最后才用内嵌后备。
+  const first = fetchModelBuffer(key, state);
   state.loading = first
     .then(buf => cfg.build(buf, state))
     .catch(e => { state.error = true; console.warn('[' + key + '] 写实模型加载失败', e); throw e; });
@@ -11053,6 +11104,7 @@ function setHerbMode(on) {
     document.body.classList.add('herb-mode');
     activateHerb(HERB);
     scheduleXueWarmup();
+    scheduleBaizhiWarmup();
   } else {
     SANQI.on = false; XUE.on = false; BAIZHI.on = false;
     if (SANQI.points) SANQI.points.visible = false;
@@ -11084,23 +11136,77 @@ function setHerbMode(on) {
     closeHerbMenu();
   }
 }
-// 白芷模型约 44MB（gzip 后约 19MB），点进药材再下载会明显等。
-// 用户打开「药材 ▾」菜单/悬停到白芷时先偷偷取回并解析，点选时直接显示。
-function prefetchBaizhiModel() {
+// 白芷模型很大（gzip 后约 26MB）。只在后台把字节流取回 Cache Storage，
+// 不解析、不建网格；等用户点白芷时再从本地缓存读取，避免抢三七的点击/渲染。
+function prefetchBaizhiModel(urgent) {
   if (location.protocol === 'file:') return;      // file:// 走内嵌后备，预取没有意义
   const state = REAL_STATES && REAL_STATES.baizhi;
-  if (!state || state.mesh || state.loading) return;
+  if (!state || state.mesh || state.loading || state.prefetch) return;
+  const sanqi = REAL_STATES.sanqi;
+  // 三七模型没加载完之前绝不抢带宽：等它完成后（或失败后）再预取。
+  if (sanqi && sanqi.loading && !sanqi.mesh && !sanqi.error) {
+    if (state.prefetchQueued) return;
+    state.prefetchQueued = true;
+    sanqi.loading.finally(() => {
+      state.prefetchQueued = false;
+      prefetchBaizhiModel(urgent);
+    }).catch(() => {});
+    return;
+  }
   const conn = navigator.connection;
   if (conn && (conn.saveData || ['slow-2g', '2g', '3g'].includes(conn.effectiveType))) return;
-  loadRealModel(state, 'baizhi').catch(() => {
-    state.loading = null;
-    state.error = false;
-  });
+  if (typeof caches === 'undefined') return;
+  const url = modelUrl('baizhi');
+  state.prefetch = (async () => {
+    try {
+      const hit = await caches.match(url);
+      if (hit) return;
+      const r = await fetch(url, urgent ? {} : { priority: 'low' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const cache = await caches.open(MODEL_CACHE);
+      await cache.put(url, r);
+      await pruneModelCache(cache, url);
+    } catch (e) {
+      state.prefetch = null;
+      throw e;
+    }
+  })();
+  state.prefetch.catch(() => {});
+}
+// 进入本草展厅后，等三七模型加载完、页面空闲下来，再静默预取白芷；
+// 移动端没有 hover，不依赖指针事件；慢网/省流量模式直接跳过。
+let baizhiWarmTimer = 0, baizhiWarmScheduled = false;
+function scheduleBaizhiWarmup() {
+  if (baizhiWarmScheduled) return;
+  const conn = navigator.connection;
+  if (conn && (conn.saveData || ['slow-2g', '2g', '3g'].includes(conn.effectiveType))) return;
+  baizhiWarmScheduled = true;
+  const run = () => {
+    if (!herbActive() || HERB === 'baizhi') return;
+    prefetchBaizhiModel(false);
+  };
+  const idle = () => {
+    if (typeof requestIdleCallback === 'function') {
+      try { requestIdleCallback(run, { timeout: 4000 }); return; } catch (e) {}
+    }
+    clearTimeout(baizhiWarmTimer);
+    baizhiWarmTimer = setTimeout(run, 1200);
+  };
+  const start = () => {
+    clearTimeout(baizhiWarmTimer);
+    baizhiWarmTimer = setTimeout(idle, 900);
+  };
+  const s = REAL_STATES.sanqi;
+  if (s && s.loading) {
+    s.loading.finally(start);
+  } else {
+    start();
+  }
 }
 // 「药材 ▾」下拉：与「字形 ▾」同一套操作位置。点空白处或再次点按钮收起。
 document.getElementById('btnHerbs').addEventListener('click', e => {
   e.stopPropagation();
-  prefetchBaizhiModel();
+  prefetchBaizhiModel(true);
   document.getElementById('herbPop').classList.toggle('open');
 });
 // 点模型本体也走同一条转场：写实 → 粒子（散开）
