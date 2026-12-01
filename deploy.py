@@ -22,7 +22,8 @@ base = os.path.dirname(os.path.abspath(__file__))
 out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(base, "dist")
 
 # 站点根文件
-ROOT_FILES = ["index.html", "gesture3d.html"]
+ROOT_FILES = ["index.html", "gesture3d.html",
+              "favicon.ico", "favicon.png", "apple-touch-icon.png"]
 
 # 运行时需要 + 必须保留的 fallback（见上方说明）
 LIB_FILES = [
