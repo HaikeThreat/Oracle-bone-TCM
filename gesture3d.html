@@ -4,6 +4,31 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>智解甲骨</title>
+<script>
+  // 从入口页点击「本草」时，浏览器会先绘制本页的静态甲骨 UI，再等脚本
+  // 执行 setSection('herb') 切馆，造成一闪而过的甲骨页面。这里在 body
+  // 解析前先按 URL 标记待切状态，等真正切到本草后再恢复。
+  (function () {
+    var mode = '';
+    try {
+      mode = new URLSearchParams(location.search).get('mode') || '';
+      if (!mode) {
+        var seg = location.pathname.replace(/\/+$/, '').split('/').pop();
+        if (seg === 'oracle' || seg === 'herb') mode = seg;
+      }
+    } catch (e) {}
+    if (mode === 'herb') {
+      document.documentElement.classList.add('mode-herb-pending');
+      document.title = '溯源本草';
+    } else if (mode === 'oracle') {
+      document.title = '智解甲骨';
+    }
+    // 初始化失败兜底：最多隐藏 4 秒，避免页面永远空白。
+    setTimeout(function () {
+      document.documentElement.classList.remove('mode-herb-pending');
+    }, 4000);
+  })();
+</script>
 <link rel="icon" href="favicon-20261201.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="512x512" href="favicon-20261201.png">
 <link rel="apple-touch-icon" href="apple-touch-icon-20261201.png">
@@ -21,6 +46,7 @@
   html, body { width:100%; height:100%; overflow:hidden; background:#04060a;
     -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
     -webkit-tap-highlight-color:transparent; overscroll-behavior:none; }
+  html.mode-herb-pending body { visibility:hidden; }
   input { -webkit-user-select:text; user-select:text; }   /* 本页表单控件只有 input；将来加入其它可编辑控件时补进选择器 */
   body { font-family: "PingFang SC","Microsoft YaHei",sans-serif; color:#cfe0f4; }
   /* touch-action:none 是触屏适配的关键：不设的话浏览器会把手指拖动当成
@@ -11657,6 +11683,7 @@ function showBackButton() {
 })();
 function setSection(name) {
   if (gateBlocked()) return;
+  document.documentElement.classList.remove('mode-herb-pending');
   document.title = name === 'herb' ? '溯源本草' : '智解甲骨';
   const herb = name === 'herb';
   if (herb === herbActive()) {                   // 状态本来就一致（含重复点击当前页签）
