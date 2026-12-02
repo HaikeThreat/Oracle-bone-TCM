@@ -324,6 +324,8 @@
   /* 窄屏：属性卡不再整块隐藏（那等于把药性信息从手机端删掉），
      改为可收起的底部抽屉 —— 点卡头展开/收起，默认收起只留一行药名与标签。 */
   #herbCard .hc-fold { display:none; }
+  /* 收起/展开箭头：视觉 24×24，触控区四周外扩（顶边受卡片圆角/滚动裁剪限制取 6px） */
+  #herbCard .hc-fold::after { content:""; position:absolute; inset:-6px -10px -10px -10px; }
   @media (max-width: 720px) {
     /* 只在中药展厅显示；甲骨文展厅里它必须保持隐藏，否则会留下一个空胶囊 */
     body.herb-mode #herbCard { display:block; left:10px; right:10px; bottom:74px; width:auto;
