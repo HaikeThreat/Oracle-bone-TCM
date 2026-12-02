@@ -722,19 +722,19 @@
   #stats {
     /* 右下角读数：与左上标题、右上状态胶囊、左下返回键各占一角。
        位置固定，不再随状态胶囊下缘动态变化。 */
-    position:fixed; right:18px; bottom:0px; z-index:10; font-size:11px;
+    position:fixed; right:18px; bottom:40px; z-index:10; font-size:11px;
     color:#8fa3bd; text-align:right; line-height:1.7; font-family:Menlo,monospace;
     text-shadow:0 1px 4px rgba(0,0,0,.8); }
   #stats b { color:#cfe0f4; }
   /* 窄屏横屏时控制条会横向逼近右缘，读数上移一档避免压住控制条；
      竖屏下 #stats 本身已被下面的媒体查询隐藏。 */
   @media (max-width: 950px) {
-    #stats { bottom: 0px; }
+    #stats { bottom: 40px; }
   }
   /* 横屏宽屏：读数同样贴到视口最底部；正常横屏下控制条底边在 20px，
      读数底部为 0，文字正好落在控制条下方，不会压住按钮。 */
   @media (orientation: landscape) and (min-width: 951px) {
-    #stats { bottom: 0px; }
+    #stats { bottom: 40px; }
   }
 
   /* ── 背景：药坊炮制演示 ────────────────────────────────────────────────
@@ -799,7 +799,7 @@
     /* 用 #bar #swatches（而非 #swatches）：压制 #bar .group 的 display:flex，
        特异性 (2,0,0) > (1,1,0) */
     #bar #swatches { display:none; }
-    #stats { display:none; bottom:0px; }
+    #stats { display:none; bottom:40px; }
     #bar { gap:5px; padding:7px 10px; }
     #bar .cbtn { font-size:12px; padding:6px 9px; }
     #bar .group { gap:6px; }
