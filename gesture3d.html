@@ -7767,54 +7767,9 @@ function isMobilePortrait() {
 }
 // 本草整株的基准缩放：桌面/手机沿用 2.6；iPad 竖屏（高度大、宽度宽）
 // 按视口比例收一档，否则植株会顶出左右边缘。
-// 白芷在展厅聚光灯下整体再放大 15%（只在白芷生效，不动其它药材）。
-// 横屏窗口矮时花头会压进顶部标题，refreshBaizhiScaleCap() 会按实测收小。
-const HERB_MAIN_SCALE = { baizhi: 1.15 };
-let _baizhiScaleCap = HERB_MAIN_SCALE.baizhi;
-// 顶部标题与简介占住 5%~13% 高度，横屏矮窗口里白芷花头会顶进文字。
-// 以标题底边实测反推整株最大倍数：只在压到时收，竖屏/竖窗口保持不变。
-function refreshBaizhiScaleCap() {
-  _baizhiScaleCap = HERB_MAIN_SCALE[HERB] || 1;
-  if (HERB !== 'baizhi' || window.innerWidth <= window.innerHeight) return;
-  if (typeof HERB_ZOOM !== 'undefined' && HERB_ZOOM.k > 1.0001) return;   // 捏合放大中不测
-  const lab = document.getElementById('label');
-  const mesh = REAL.mesh;
-  if (!lab || !mesh || !mesh.visible) return;
-  const lb = lab.getBoundingClientRect();
-  if (lb.height <= 0) return;
-  // 后台标签页/首帧前渲染循环可能没跑，相机矩阵是旧的，先强制对齐
-  const aspectNow = window.innerWidth / Math.max(1, window.innerHeight);
-  if (Math.abs(camera.aspect - aspectNow) > 0.02) return;
-  camera.updateMatrixWorld();
-  const f0 = mesh.scale.x / 2.6;           // 当前生效倍数
-  if (!(f0 > 0.2)) return;
-  const bb = new THREE.Box3().setFromObject(mesh);
-  if (!isFinite(bb.min.y)) return;
-  const pos = mesh.position;
-  const corners = [];
-  for (const x of [bb.min.x, bb.max.x])
-    for (const y of [bb.min.y, bb.max.y])
-      for (const z of [bb.min.z, bb.max.z])
-        corners.push(new THREE.Vector3(x - pos.x, y - pos.y, z - pos.z));
-  // 模型绕根位 (0, -1.55, 0) 等比缩放：世界点可按比例在基准位与目标倍数间插值
-  const topPx = f => {
-    const k = f / f0;
-    let t = Infinity;
-    for (const c of corners) {
-      const p = c.clone().multiplyScalar(k).add(pos).project(camera);
-      t = Math.min(t, (1 - (p.y + 1) / 2) * window.innerHeight);
-    }
-    return t;
-  };
-  const maxF = HERB_MAIN_SCALE.baizhi, need = lb.bottom + 10;
-  if (topPx(maxF) >= need) return;         // 本来就放得下
-  let lo = 0.85, hi = maxF;
-  for (let i = 0; i < 20; i++) {
-    const mid = (lo + hi) / 2;
-    if (topPx(mid) < need) hi = mid; else lo = mid;
-  }
-  _baizhiScaleCap = lo;
-}
+// 白芷固定按基准尺寸显示（不再额外放大）：之前放大 15% 会让花头
+// 在横屏矮窗口里压进顶部标题，收小一档后各尺寸下都与文字留出间距。
+const HERB_MAIN_SCALE = { baizhi: 1.0 };
 // 白芷部位特写以整株的展厅显示尺寸为 1×：花 2×、叶 2.5×、根 3×、茎 1.5×。
 const PART_MAGNIFICATION = { baizhi: { flower: 2, leaf: 2.5, root: 3, stem: 1.5 } };
 // 手机竖屏按窄画面重新配平同一组部位（同样以整株显示尺寸为 1×）：
@@ -7827,10 +7782,7 @@ function herbMainScale() {
       844 / Math.max(640, window.innerHeight),
       900 / Math.max(720, window.innerWidth));
   }
-  const f = HERB === 'baizhi'
-    ? Math.min(HERB_MAIN_SCALE.baizhi, _baizhiScaleCap)
-    : (HERB_MAIN_SCALE[HERB] || 1);
-  return s * f;
+  return s * (HERB_MAIN_SCALE[HERB] || 1);
 }
 function herbMainBaseY() {
   // 白芷整体放大 15% 时以根部为支点，保持落在展厅地面（脚下暖光）上，
@@ -10527,7 +10479,6 @@ function setReal(on, disperse) {
       if (state.dust) state.dust.visible = true;
       if (state.glow) state.glow.visible = true;
       state.intro = 0;                 // 从 0 起算：进场有一小段"聚形"过渡
-      if (state === REAL) refreshBaizhiScaleCap();   // 首次显示就按标题收好，避免先压字再跳小
     }).catch(() => {
       state.on = false;
       state.loading = null;
@@ -10573,11 +10524,6 @@ function realTick(realDt, t) {
   }
   // 呼吸：整株极轻地上下浮动，模拟植株在空气里的微动
   m.position.set(0, herbMainBaseY() + Math.sin(t * 0.9) * 0.012, 0);
-  // 顶部标题区高度会随窗口/字体变化，低频复测白芷的收放倍数
-  if (t - (REAL._capT === undefined ? -1 : REAL._capT) > 0.5) {
-    REAL._capT = t;
-    refreshBaizhiScaleCap();
-  }
   const dust = REAL.dust;
   if (dust && dust.visible) {
     const p = dust.geometry.attributes.position, base = dust.userData.base, seed = dust.userData.seed;
@@ -11169,7 +11115,6 @@ window.addEventListener('resize', () => {
   herbPaneRszTimer = setTimeout(() => {
     const pane = document.querySelector('#herbCard .hc-pane');
     if (pane) pane.classList.toggle('more', pane.scrollHeight - pane.clientHeight > 4);
-    refreshBaizhiScaleCap();
   }, 140);
 });
 function renderHerbMenu() {
