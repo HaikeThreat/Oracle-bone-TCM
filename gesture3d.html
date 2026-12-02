@@ -431,6 +431,8 @@
   #topbar > * { pointer-events:auto; }
   .titlerow { display:flex; align-items:baseline; gap:12px; }
   #topbar h1 { font-size:15px; color:var(--gold); letter-spacing:2px; font-weight:700; }
+  /* 展厅左上角标题与「返回展厅」按钮均不显示 */
+  #topbar h1, #btnBack { display:none !important; }
   #topbar .sub { font-size:11px; color:#7d8fa8; }
   #stateBadge {
     font-size:12px; font-weight:700; padding:4px 12px; border-radius:99px;
