@@ -526,8 +526,9 @@
      桌面上一行放得下的标题，在 390px 上会折成三行并压在花序上；
      这里收紧字号行距，并把整块下移到 topbar 之下（16px + 标题行 ≈ 37px）。 */
   @media (orientation: portrait) and (max-width: 900px) {
-    #label { top:48px; max-width:80vw; }
-    #label .big { font-size:18px; letter-spacing:2px; line-height:1.35; }
+    #label { top:48px; max-width:96vw; }
+    #label .big { font-size:clamp(13px, 4.8vw, 18px); letter-spacing:1px; line-height:1.35;
+                  white-space:nowrap; }  /* 中药名+英文强制一行，窄屏按 vw 收字号兜底 */
     #label .small { font-size:10px; letter-spacing:.8px; margin-top:3px; }
     #label .intro { font-size:10px; line-height:1.5; max-width:78vw; margin-top:4px; }
   }
@@ -962,6 +963,7 @@
     padding:0; border:0; border-radius:0; background:transparent;
     box-shadow:none; backdrop-filter:none; -webkit-backdrop-filter:none;
     gap:5px; bottom:33px; font-size:14px; line-height:1.7;
+    font-weight:600;   /* 与站名 #topbar h1 同字重（全局 600，竖屏横屏一致） */
   }
   #btnBack:hover { border:0; color:#fff0d0; transform:none; box-shadow:none; }
   #btnBack::before { display:none; }
@@ -1448,7 +1450,7 @@
        正好等于 topbar（top 14 + 20px 行盒/胶囊中心）的中线 */
     /* 纯文字返回键：与右上角文字同字号/行高，底边自然对齐 */
     #btnBack { left: 12px; top: 14px; bottom: auto; padding: 0; height: 20px;
-               font-size: 14px; line-height: 20px; }
+               font-size: 14px; line-height: 20px; font-weight: 600; }  /* 竖屏站名 h1 为 600，返回键同字重 */
     /* 甲骨文右上角是 11px 的状态胶囊，文字底边要再往下一点 */
     body:not(.herb-mode) #btnBack { top: 15px; }
 
@@ -1569,7 +1571,7 @@
 <video id="camVideo" playsinline muted></video>
 
 <!-- 左下角返回键：回到展厅选择页（入口独立页 index.html） -->
-<button id="btnBack" type="button" title="返回展厅选择"><svg class="bk-arrow" viewBox="0 0 12 20" aria-hidden="true"><path d="M10 1 L2 10 L10 19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg> 返回展厅</button>
+<button id="btnBack" type="button" title="返回展厅选择"><svg class="bk-arrow" viewBox="0 0 12 20" aria-hidden="true"><path d="M10 1 L2 10 L10 19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg> 返回展厅</button>
 <div id="bar">
   <!-- 板块切换放在控制栏最左侧：与「手势控制 / 字形 / 颜色」同一条操作带，
        不再占用标题行。窄屏用单字（甲/药）避免把控制条挤出屏幕。 -->
@@ -11176,7 +11178,7 @@ function setHerbMode(on) {
   if (on === herbActive()) return;
   // 左上角站名随板块切换：甲骨文讲字形，中药讲本草
   const _h1 = document.querySelector('#topbar h1');
-  if (_h1) _h1.textContent = on ? '溯源本草 · 中医密码' : '智解甲骨 · 中医密码';
+  if (_h1) _h1.textContent = on ? '溯源本草' : '智解甲骨 · 中医密码';
   // 状态胶囊文案立即刷新（frame 循环随后也会按板块维持）
   statusText = '';
   if (on) {
