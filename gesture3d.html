@@ -961,14 +961,18 @@
     backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
     box-shadow:var(--glass-shadow); transition:all .2s var(--ease); }
   #btnBack.show { display:inline-flex; }
-  #btnBack:hover { border-color:var(--gold); color:#fff0d0; transform:translateX(-2px);
-                   box-shadow:0 10px 28px rgba(255,196,107,.18); }
+  /* 触屏点击后 :hover 会粘住（返回页面时按钮停在淡色），悬停反馈只在支持悬停的设备启用，
+     且悬停不改文字颜色，避免残留淡黄白间色。 */
+  @media (hover: hover) and (pointer: fine) {
+    #btnBack:hover { border-color:var(--gold); transform:translateX(-2px);
+                     box-shadow:0 10px 28px rgba(255,196,107,.18); }
+  }
   #btnBack::before { content:""; position:absolute; left:9px; top:50%; width:5px; height:5px;
                      margin-top:-2.5px; border-radius:50%; background:var(--gold);
                      box-shadow:0 0 8px rgba(255,196,107,.9); opacity:0; transition:opacity .2s; }
-  #btnBack:hover::before { opacity:1; }
+  @media (hover: hover) and (pointer: fine) { #btnBack:hover::before { opacity:1; } }
   #btnBack .bk-arrow { width:8px; height:13px; flex:none; display:block; transition:transform .2s; }
-  #btnBack:hover .bk-arrow { transform:translateX(-2px); }
+  @media (hover: hover) and (pointer: fine) { #btnBack:hover .bk-arrow { transform:translateX(-2px); } }
   /* 返回展厅：纯文字链接，去掉外层胶囊（桌面与手机通用） */
   #btnBack {
     padding:0; border:0; border-radius:0; background:transparent;
@@ -977,7 +981,9 @@
     font-weight:600;   /* 与站名 #topbar h1 同字重（全局 600，竖屏横屏一致） */
     color:var(--gold); text-shadow:0 0 24px rgba(255,196,107,.28);  /* 与站名同色同辉光 */
   }
-  #btnBack:hover { border:0; color:#fff0d0; transform:none; box-shadow:none; }
+  @media (hover: hover) and (pointer: fine) {
+    #btnBack:hover { border:0; transform:none; box-shadow:none; }
+  }
   #btnBack::before { display:none; }
   @media (max-width:760px){ #btnBack{ left:10px; bottom:24px; } }
   /* 横屏返回键略往右上挪；竖屏位置不变（见竖屏适配块） */
@@ -10180,6 +10186,78 @@ function buildRealSanqi(buf, state = REAL) {
 // 白芷 GLB 由多个网格组成（stem / sheath / leaf / vein / petal / bud /
 // filament / anther / root / rootScar）。按网格名归入四个可点部位，
 // 每个网格复用同一份 PBR 贴图与顶点色；整体归一化到与三七相近的高度。
+// 白芷根尖轻微圆钝：只处理主根最下方 8%，保留侧根/须根不动。
+// 不缩短根长，而是把尾段半径改成抛物线式圆头，介于现在的尖锥和
+// 之前那版过钝的半球帽之间。
+function roundRootTip(geo) {
+  const pos = geo.attributes.position;
+  const idx = geo.index && geo.index.array;
+  if (!idx) return;
+  const n = pos.count;
+  const parent = new Int32Array(n);
+  for (let i = 0; i < n; i++) parent[i] = i;
+  const find = x => {
+    while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; }
+    return x;
+  };
+  const union = (a, b) => {
+    a = find(a); b = find(b);
+    if (a !== b) parent[b] = a;
+  };
+  for (let i = 0; i < idx.length; i += 3) {
+    union(idx[i], idx[i + 1]);
+    union(idx[i + 1], idx[i + 2]);
+  }
+  const comps = new Map();
+  for (let i = 0; i < n; i++) {
+    const r = find(i), y = pos.getY(i);
+    let o = comps.get(r);
+    if (!o) { o = { minY: y, maxY: y, root: r }; comps.set(r, o); }
+    else { if (y < o.minY) o.minY = y; if (y > o.maxY) o.maxY = y; }
+  }
+  let main = null;
+  for (const o of comps.values()) {
+    if (!main || (o.maxY - o.minY) > (main.maxY - main.minY)) main = o;
+  }
+  if (!main) return;
+  const ymin = main.minY, H = Math.max(1e-6, main.maxY - ymin);
+  const cutFrac = 0.08, cutY = ymin + cutFrac * H;
+  let ax = 0, az = 0, cnt = 0;
+  for (let i = 0; i < n; i++) {
+    if (find(i) !== main.root) continue;
+    const y = pos.getY(i);
+    if (y <= ymin + 0.04 * H) { ax += pos.getX(i); az += pos.getZ(i); cnt++; }
+  }
+  if (cnt) { ax /= cnt; az /= cnt; }
+  const radii = [], band = 0.006 * H;
+  for (let i = 0; i < n; i++) {
+    if (find(i) !== main.root) continue;
+    const y = pos.getY(i);
+    if (Math.abs(y - cutY) <= band) radii.push(Math.hypot(pos.getX(i) - ax, pos.getZ(i) - az));
+  }
+  if (!radii.length) return;
+  radii.sort((a, b) => a - b);
+  const rCut = radii[Math.floor(radii.length * 0.70)];
+  const rTip = 0.001;
+  const power = 0.55;
+  for (let i = 0; i < n; i++) {
+    if (find(i) !== main.root) continue;
+    const y = pos.getY(i);
+    if (y >= cutY) continue;
+    const u = Math.max(0, (y - ymin) / (cutY - ymin));
+    const dx = pos.getX(i) - ax, dz = pos.getZ(i) - az;
+    if (dx * dx + dz * dz < 1e-12) { pos.setX(i, ax); pos.setZ(i, az); continue; }
+    const a = Math.atan2(dz, dx);
+    const r = rTip + (rCut - rTip) * Math.pow(u, power);
+    pos.setX(i, ax + Math.cos(a) * r);
+    pos.setZ(i, az + Math.sin(a) * r);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+}
+
 function buildRealBaizhi(buf, state = REAL) {
   const dv = new DataView(buf);
   let off = 12, json = null, bin = null;
@@ -10223,6 +10301,7 @@ function buildRealBaizhi(buf, state = REAL) {
       if (prim.attributes.TEXCOORD_0 !== undefined) geo.setAttribute('uv', new THREE.BufferAttribute(acc(prim.attributes.TEXCOORD_0), 2));
       if (prim.attributes.COLOR_0 !== undefined) geo.setAttribute('color', new THREE.BufferAttribute(acc(prim.attributes.COLOR_0), 3));
       geo.setIndex(new THREE.BufferAttribute(acc(prim.indices), 1));
+      if (realPartFromName(meshDef.name) === 'root') roundRootTip(geo);
       const md = (g.materials[prim.material] || {}).pbrMetallicRoughness || {};
       const baseColor = new THREE.Color();
       if (md.baseColorFactor) baseColor.setRGB(md.baseColorFactor[0], md.baseColorFactor[1], md.baseColorFactor[2]);
