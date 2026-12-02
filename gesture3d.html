@@ -1502,13 +1502,15 @@
     #partModal .pm-card { max-height: min(64vh, 520px); }
     #partModal .pm-card.folded { max-height: none; }
     #partModal .pm-card.folded #pmBody { display: none; }
-    #partModal .pm-head { cursor: pointer; padding-right: 36px; }
+    #partModal .pm-head { padding-right: 36px; }
     #partModal .pm-fold {
       display: flex; align-items: center; justify-content: center;
       position: absolute; right: -6px; top: -6px; width: 30px; height: 30px;
       border: 0; background: transparent; color: #8fa3bd; font-size: 15px;
       line-height: 1; cursor: pointer; z-index: 2;
     }
+    /* 只看按钮本身可点，但触控区向四周外扩 10px（约 50×50），便于手指点按 */
+    #partModal .pm-fold::after { content: ""; position: absolute; inset: -10px; }
     #partModal .pm-card.folded .pm-fold { transform: rotate(180deg); }
 
     /* 特写右侧信息：标签与 3D 模块整体放大 */
@@ -1657,7 +1659,7 @@
 <div id="partModal">
   <div class="pm-card">
     <button class="pm-close" id="pmClose" aria-label="关闭">×</button>
-    <div class="pm-head" id="pmHead" role="button" tabindex="0" aria-expanded="true">
+    <div class="pm-head" id="pmHead">
       <div class="pm-kicker" id="pmKicker">药用部位 · MEDICINAL PART</div>
       <h2 id="pmTitle"></h2>
       <button class="pm-fold" id="pmFold" type="button" aria-label="展开/收起">⌄</button>
@@ -7791,12 +7793,13 @@ function partMagnification(part, mobile = false) {
 }
 function setPartCardFolded(folded) {
   const card = document.querySelector('#partModal .pm-card');
-  const head = document.getElementById('pmHead');
   const btn = document.getElementById('pmFold');
   if (!card) return;
   card.classList.toggle('folded', !!folded);
-  if (head) head.setAttribute('aria-expanded', folded ? 'false' : 'true');
-  if (btn) btn.setAttribute('aria-label', folded ? '展开' : '收起');
+  if (btn) {
+    btn.setAttribute('aria-label', folded ? '展开' : '收起');
+    btn.setAttribute('aria-expanded', folded ? 'false' : 'true');
+  }
   // 折叠会改变卡片高度，部位构图的“安全区”要跟着重算。
   // 必须同步重排：一镜到底在 selectMedPart() 返回后立刻读取 pivot 的终点，
   // 若拖到下一帧才排，终点会被记成卡片未展开时的错误构图。
@@ -7805,17 +7808,15 @@ function setPartCardFolded(folded) {
   }
 }
 (function initPartCardFold() {
-  const head = document.getElementById('pmHead');
-  if (!head) return;
-  const toggle = () => {
+  // 只有右上角箭头（含外扩触控区）能收起/展开，标题横条不再触发
+  const btn = document.getElementById('pmFold');
+  if (!btn) return;
+  btn.addEventListener('click', e => {
+    e.stopPropagation();
     if (!isMobilePortrait()) return;
     const card = document.querySelector('#partModal .pm-card');
     if (!card) return;
     setPartCardFolded(!card.classList.contains('folded'));
-  };
-  head.addEventListener('click', toggle);
-  head.addEventListener('keydown', e => {
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
   });
 })();
 
