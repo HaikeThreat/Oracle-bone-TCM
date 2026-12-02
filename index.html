@@ -226,8 +226,11 @@
     var dest = CLEAN_URLS
       ? (mode === 'herb' ? '/herb' : '/oracle')
       : 'gesture3d.html?mode=' + encodeURIComponent(mode);
-    try { location.replace(dest); } catch (e) { location.href = dest; }
+    // 用 assign 而非 replace：扉页留在浏览器历史里，展厅内按浏览器返回可回到展厅选择页
+    try { location.assign(dest); } catch (e) { location.href = dest; }
   }
+  // 从历史（含 bfcache）回到扉页时按钮要能再次点击
+  window.addEventListener('pageshow', function (e) { if (e.persisted) settled = false; });
   ['mpOracle', 'mpHerb'].forEach(function (id) {
     var b = document.getElementById(id);
     if (!b) return;

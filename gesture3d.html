@@ -1496,7 +1496,7 @@
     #herbCard .hc-name span { display:none; }
     #herbCard .hc-chips { margin-top:4px; }
 
-    /* 植物特写讲解卡：默认折叠，只留标题 + 展开箭头；关闭交给返回键/点空白 */
+    /* 植物特写讲解卡：默认折叠，只留标题 + 展开箭头；点卡片外空白先收起，关闭交给返回键 */
     #partModal { padding-bottom: 62px; }
     #partModal .pm-close { display: none; }
     #partModal .pm-card { max-height: min(64vh, 520px); }
@@ -7869,6 +7869,7 @@ function selectMedPart(part) {
     document.body.classList.add('part-open');
     setPartCardFolded(isMobilePortrait());
     enableCardDrag(modal.querySelector('.pm-card'));
+    pushPartHistory();
   }
 }
 
@@ -8024,10 +8025,33 @@ function finishPartClose() {
   if (FLOWER_INSET.xue.points) FLOWER_INSET.xue.points.visible = false;
   resetHerbView();
 }
+// 浏览器返回键与「‹ 展厅」同一套两级逻辑：部位特写(二级) → 展厅主界面(一级) → 扉页。
+// 进特写时压入一条历史状态；浏览器返回先退特写，再返回才离开展厅页。
+let _partHistPushed = false, _partHistPopping = false;
+function pushPartHistory() {
+  if (_partHistPushed) return;
+  try { history.pushState({ tcmPart: 1 }, '', location.href); _partHistPushed = true; } catch (e) {}
+}
+function dropPartHistory() {
+  if (!_partHistPushed) return;
+  _partHistPushed = false;
+  if (_partHistPopping) return;   // popstate 已在回退途中，不能再 back
+  try { history.back(); } catch (e) {}
+}
+window.addEventListener('popstate', e => {
+  if (e.state && e.state.tcmPart) return;   // 前进回特写状态：不改变画面
+  if (!_partHistPushed) return;
+  const modal = document.getElementById('partModal');
+  const open = (typeof PV !== 'undefined' && PV.on) || (modal && modal.classList.contains('open'));
+  if (!open) { _partHistPushed = false; return; }
+  _partHistPopping = true;
+  try { closePartModal(); } finally { _partHistPopping = false; }
+});
 // 退出特写：画面先淡出，恢复整株后再淡入。
 let _partCloseFade = 0;
 function closePartModal() {
   if (_partCloseFade) return;
+  dropPartHistory();
   if (PART_TRANS.active) cancelHerbTransition();
   if (!PV.on || !PV.pivot) { finishPartClose(); return; }
   const stage = document.getElementById('stage');
@@ -8057,6 +8081,17 @@ if (typeof document !== 'undefined') {
     if (e.target.id === 'partModal') closePartModal();
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closePartModal(); });
+  // 手机竖屏：点讲解卡以外的空白处也能收起卡片（与右上角箭头等效）
+  document.addEventListener('click', e => {
+    if (!(e.target instanceof Element)) return;
+    if (!isMobilePortrait()) return;
+    const modal = document.getElementById('partModal');
+    if (!modal || !modal.classList.contains('open')) return;
+    if (e.target.closest('#partModal .pm-card')) return;
+    if (e.target.closest('#topbar, #bar, #btnBack, #herbCard, #herbPop, #procModal, #structViewer, #pvLabels, #medPart, #medUse, #medHint')) return;
+    const card = modal.querySelector('.pm-card');
+    if (card && !card.classList.contains('folded')) setPartCardFolded(true);
+  }, true);
 }
 
 function updateMedPart(t) {
