@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>智解甲骨·中医密码</title>
+<title>智解甲骨</title>
 <link rel="icon" href="favicon-20261201.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="512x512" href="favicon-20261201.png">
 <link rel="apple-touch-icon" href="apple-touch-icon-20261201.png">
@@ -11657,6 +11657,7 @@ function showBackButton() {
 })();
 function setSection(name) {
   if (gateBlocked()) return;
+  document.title = name === 'herb' ? '溯源本草' : '智解甲骨';
   const herb = name === 'herb';
   if (herb === herbActive()) {                   // 状态本来就一致（含重复点击当前页签）
     SECTION = name;
