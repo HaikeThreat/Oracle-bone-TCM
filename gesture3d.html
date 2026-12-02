@@ -884,6 +884,10 @@
     color: var(--gold);
     text-shadow: 0 0 24px rgba(255, 196, 107, .28);
   }
+  /* 横屏站名（位于左上角）略向右下移，离开角落；竖屏站名保持原位 */
+  @media (orientation: landscape) {
+    #topbar h1 { transform: translate(6px, 3px); }
+  }
   #topbar .sub {
     font-size: var(--fs-2);
     color: var(--tx-3);
@@ -968,6 +972,8 @@
   #btnBack:hover { border:0; color:#fff0d0; transform:none; box-shadow:none; }
   #btnBack::before { display:none; }
   @media (max-width:760px){ #btnBack{ left:10px; bottom:24px; } }
+  /* 横屏返回键略往右上挪；竖屏位置不变（见竖屏适配块） */
+  @media (orientation: landscape) { #btnBack { left:24px; bottom:39px; } }
 
   /* 按钮：去掉高饱和蓝底，改中性玻璃 + 金色描边反馈 */
   .cbtn {
@@ -1562,7 +1568,7 @@
 
 <div id="topbar" class="panel3d">
   <div class="titlerow">
-    <h1>智解甲骨 · 中医密码</h1>
+    <h1>智解甲骨</h1>
   </div>
   <div id="stateBadge">待机 · 气韵流转</div>
 </div>
@@ -1571,7 +1577,7 @@
 <video id="camVideo" playsinline muted></video>
 
 <!-- 左下角返回键：回到展厅选择页（入口独立页 index.html） -->
-<button id="btnBack" type="button" title="返回展厅选择"><svg class="bk-arrow" viewBox="0 0 12 20" aria-hidden="true"><path d="M10 1 L2 10 L10 19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg> 返回展厅</button>
+<button id="btnBack" type="button" title="返回展厅选择"><svg class="bk-arrow" viewBox="0 0 12 20" aria-hidden="true"><path d="M10 1 L2 10 L10 19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg> 展厅</button>
 <div id="bar">
   <!-- 板块切换放在控制栏最左侧：与「手势控制 / 字形 / 颜色」同一条操作带，
        不再占用标题行。窄屏用单字（甲/药）避免把控制条挤出屏幕。 -->
@@ -11178,7 +11184,7 @@ function setHerbMode(on) {
   if (on === herbActive()) return;
   // 左上角站名随板块切换：甲骨文讲字形，中药讲本草
   const _h1 = document.querySelector('#topbar h1');
-  if (_h1) _h1.textContent = on ? '溯源本草' : '智解甲骨 · 中医密码';
+  if (_h1) _h1.textContent = on ? '溯源本草' : '智解甲骨';
   // 状态胶囊文案立即刷新（frame 循环随后也会按板块维持）
   statusText = '';
   if (on) {
