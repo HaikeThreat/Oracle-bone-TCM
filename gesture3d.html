@@ -10186,7 +10186,7 @@ function buildRealSanqi(buf, state = REAL) {
 // 白芷 GLB 由多个网格组成（stem / sheath / leaf / vein / petal / bud /
 // filament / anther / root / rootScar）。按网格名归入四个可点部位，
 // 每个网格复用同一份 PBR 贴图与顶点色；整体归一化到与三七相近的高度。
-// 白芷根尖轻微圆钝：只处理主根最下方 8%，保留侧根/须根不动。
+// 白芷根尖轻微圆钝：只处理主根最下方 9%，保留侧根/须根不动。
 // 不缩短根长，而是把尾段半径改成抛物线式圆头，介于现在的尖锥和
 // 之前那版过钝的半球帽之间。
 function roundRootTip(geo) {
@@ -10221,7 +10221,7 @@ function roundRootTip(geo) {
   }
   if (!main) return;
   const ymin = main.minY, H = Math.max(1e-6, main.maxY - ymin);
-  const cutFrac = 0.08, cutY = ymin + cutFrac * H;
+  const cutFrac = 0.09, cutY = ymin + cutFrac * H;
   let ax = 0, az = 0, cnt = 0;
   for (let i = 0; i < n; i++) {
     if (find(i) !== main.root) continue;
@@ -10238,8 +10238,8 @@ function roundRootTip(geo) {
   if (!radii.length) return;
   radii.sort((a, b) => a - b);
   const rCut = radii[Math.floor(radii.length * 0.70)];
-  const rTip = 0.001;
-  const power = 0.55;
+  const rTip = 0.0045;
+  const power = 0.50;
   for (let i = 0; i < n; i++) {
     if (find(i) !== main.root) continue;
     const y = pos.getY(i);
