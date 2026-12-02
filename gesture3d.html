@@ -424,7 +424,7 @@
     /* align-items:stretch —— 让右上的状态胶囊下缘与 topbar 下缘齐平，
        这样「胶囊在上、参数在下」的排序里，参数只要接着胶囊下缘往下排即可，
        不必依赖任何写死的像素值。 */
-    display:flex; flex-direction:row; align-items:stretch; justify-content:space-between; gap:12px;
+    display:flex; flex-direction:row; align-items:stretch; justify-content:flex-start; gap:12px;
     text-shadow:0 1px 4px rgba(0,0,0,.8);
     pointer-events:none;   /* 容器横跨全屏，不能挡住下面的交互 */
   }
@@ -432,7 +432,7 @@
   .titlerow { display:flex; align-items:baseline; gap:12px; }
   #topbar h1 { font-size:15px; color:var(--gold); letter-spacing:2px; font-weight:700; }
   /* 展厅左上角标题与「返回展厅」按钮均不显示 */
-  #topbar h1, #btnBack { display:none !important; }
+  #topbar h1, #topbar .titlerow, #btnBack { display:none !important; }
   #topbar .sub { font-size:11px; color:#7d8fa8; }
   #stateBadge {
     font-size:12px; font-weight:700; padding:4px 12px; border-radius:99px;
@@ -729,7 +729,7 @@
   /* 窄屏横屏时控制条会横向逼近右缘，读数上移一档避免压住控制条；
      竖屏下 #stats 本身已被下面的媒体查询隐藏。 */
   @media (max-width: 950px) {
-    #stats { bottom: 78px; }
+    #stats { bottom: 64px; }
   }
   /* 横屏宽屏：右下角读数与左下「‹ 展厅」同一水平线；
      窄屏横屏保留上面的 78px（让开控制条） */
