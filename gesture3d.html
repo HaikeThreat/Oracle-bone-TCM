@@ -4346,7 +4346,11 @@ function glyphRow(g, idx) {
   const meta = document.createElement('div');
   meta.className = 'gmeta';
   const tag = document.createElement('div');
-  tag.className = 'gtag'; tag.textContent = g.tag || '';
+  tag.className = 'gtag';
+  // 数据表里没有人工释义的字，tag 是自动生成的「甲骨文·<拼音>」。
+  // 列表里显示现代汉字字头，拼音只留给搜索用，不直接露出来。
+  const rawTag = (g.tag || '').trim();
+  tag.textContent = /^甲骨文·[a-zA-ZüÜ]+$/.test(rawTag) ? ('甲骨文·' + g.ch) : rawTag;
   const intro = document.createElement('div');
   intro.className = 'gintro';
   /* 简介文字放进内层 span：clamp 需要 -webkit-box，而外层要 flex 居中，
@@ -4355,7 +4359,9 @@ function glyphRow(g, idx) {
   // 没有释义的字也要给一句占位文案：卡片简介区是固定两行高的，
   // 留空会是一块突兀的空白（实测「用」就是这样）。
   // 用柔和一档的颜色，让人一眼看出这是「暂无」而不是漏排。
-  const rawIntro = (g.intro || '').trim();
+  let rawIntro = (g.intro || '').trim();
+  // 自动兜底文案里的「（pinyin）」只作数据字段，不在列表里显示。
+  rawIntro = rawIntro.replace(/[（(][a-zA-ZüÜāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]+[）)]/g, '');
   if (rawIntro) {
     introText.textContent = rawIntro;
   } else {
