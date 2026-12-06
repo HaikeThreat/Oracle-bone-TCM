@@ -4347,10 +4347,10 @@ function glyphRow(g, idx) {
   meta.className = 'gmeta';
   const tag = document.createElement('div');
   tag.className = 'gtag';
-  // 数据表里没有人工释义的字，tag 是自动生成的「甲骨文·<拼音>」。
-  // 列表里显示现代汉字字头，拼音只留给搜索用，不直接露出来。
+  // 数据表里没有人工释义的字，tag 是自动生成的「甲骨文·<拼音>」，可能含
+  // 多音字逗号（wen,yu）。列表里统一显示现代字头，拼音只留给搜索用。
   const rawTag = (g.tag || '').trim();
-  tag.textContent = /^甲骨文·[a-zA-ZüÜ]+$/.test(rawTag) ? ('甲骨文·' + g.ch) : rawTag;
+  tag.textContent = rawTag.startsWith('甲骨文·') ? ('甲骨文·' + g.ch) : rawTag;
   const intro = document.createElement('div');
   intro.className = 'gintro';
   /* 简介文字放进内层 span：clamp 需要 -webkit-box，而外层要 flex 居中，
@@ -4360,8 +4360,9 @@ function glyphRow(g, idx) {
   // 留空会是一块突兀的空白（实测「用」就是这样）。
   // 用柔和一档的颜色，让人一眼看出这是「暂无」而不是漏排。
   let rawIntro = (g.intro || '').trim();
-  // 自动兜底文案里的「（pinyin）」只作数据字段，不在列表里显示。
-  rawIntro = rawIntro.replace(/[（(][a-zA-ZüÜāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]+[）)]/g, '');
+  // 自动兜底文案里的「（pinyin）」只作数据字段，不在列表里显示；
+  // 多音字可能是「（wen,yu）」「（hui,wei，zhuan）」这种逗号分隔。
+  rawIntro = rawIntro.replace(/[（(][^）)]*[A-Za-z][^）)]*[）)]/g, '');
   if (rawIntro) {
     introText.textContent = rawIntro;
   } else {
