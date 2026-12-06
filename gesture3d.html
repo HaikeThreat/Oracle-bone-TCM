@@ -451,7 +451,7 @@
     /* align-items:stretch —— 让右上的状态胶囊下缘与 topbar 下缘齐平，
        这样「胶囊在上、参数在下」的排序里，参数只要接着胶囊下缘往下排即可，
        不必依赖任何写死的像素值。 */
-    display:flex; flex-direction:row; align-items:stretch; justify-content:flex-start; gap:12px;
+    display:flex; flex-direction:row; align-items:center; justify-content:flex-start; gap:12px;
     text-shadow:0 1px 4px rgba(0,0,0,.8);
     pointer-events:none;   /* 容器横跨全屏，不能挡住下面的交互 */
   }
@@ -747,22 +747,12 @@
   .row .cbtn { padding:5px 15px; transform:translateX(-4px); align-self:center; font-size:13.5px; }
 
   #stats {
-    /* 右下角读数：与左上标题、右上状态胶囊、左下返回键各占一角。
-       位置固定，不再随状态胶囊下缘动态变化。 */
-    position:fixed; right:18px; bottom:30px; z-index:10; font-size:11px;
+    /* 读数与左上状态胶囊同一行，靠 flex 的 align-items:center 做中线对齐，
+       不依赖字号/行高，字大一点小一点都不会出现顶对齐或底对齐的偏差。 */
+    margin-left:auto; font-size:11px;
     color:#8fa3bd; text-align:right; line-height:1.7; font-family:Menlo,monospace;
     text-shadow:0 1px 4px rgba(0,0,0,.8); }
   #stats b { color:#cfe0f4; }
-  /* 窄屏横屏时控制条会横向逼近右缘，读数上移一档避免压住控制条；
-     竖屏下 #stats 本身已被下面的媒体查询隐藏。 */
-  @media (max-width: 950px) {
-    #stats { bottom: 30px; }
-  }
-  /* 横屏宽屏：读数同样贴到视口最底部；正常横屏下控制条底边在 20px，
-     读数底部为 0，文字正好落在控制条下方，不会压住按钮。 */
-  @media (orientation: landscape) and (min-width: 951px) {
-    #stats { bottom: 30px; }
-  }
 
   /* ── 背景：药坊炮制演示 ────────────────────────────────────────────────
      嵌在 3D 画布之上的整屏 2D 层，透明度很低，只当"作坊壁画"。
@@ -826,7 +816,7 @@
     /* 用 #bar #swatches（而非 #swatches）：压制 #bar .group 的 display:flex，
        特异性 (2,0,0) > (1,1,0) */
     #bar #swatches { display:none; }
-    #stats { display:none; bottom:30px; }
+    #stats { display:none; }
     #bar { gap:5px; padding:7px 10px; }
     #bar .cbtn { font-size:12px; padding:6px 9px; }
     #bar .group { gap:6px; }
@@ -1616,6 +1606,7 @@
     <h1>智解甲骨</h1>
   </div>
   <div id="stateBadge">待机 · 气韵流转</div>
+  <div id="stats"></div>
 </div>
 
 <div id="gestureBox"><canvas id="gestureCv"></canvas><div id="gstateLabel">未检测</div></div>
@@ -1686,7 +1677,6 @@
        与甲骨文板块的「字形 ▾」保持一致的操作位置 -->
   <div id="hcBody"></div>
 </div>
-<div id="stats"></div>
 <!-- 药用部位标注：进入/切换药材即出现，锚在入药部位旁（三七=根及根茎，雪上一枝蒿=块根），
      并用一圈脉动的金色定位环把该部位圈出来。它不依赖散气状态，闭合时也亮着。 -->
 <div id="medPart"><span class="mp-tag">药用部位<small>MEDICINAL PART</small></span><span class="mp-val">根及根茎（干燥）<small>Dried root &amp; rhizome</small></span></div>
@@ -11908,7 +11898,7 @@ function frame(now) {
     // —— 与相邻 #statsDiag 的内联 style 保持同一套机制
     statsEl.style.display = statsDiag ? 'block' : '';
   }
-  // 读数固定在右下角（见 #stats CSS），不再随状态胶囊下缘动态定位。
+  // 读数在顶部状态胶囊同一行的右端，由 flex 中线对齐（见 #stats CSS）。
 }
 
 // ── 背景：药坊炮制演示（整屏 2D 壁画）────────────────────────────────────
