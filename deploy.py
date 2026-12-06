@@ -25,9 +25,7 @@ out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(base, "dist")
 ROOT_FILES = ["index.html", "gesture3d.html",
               "favicon.ico", "favicon.png", "apple-touch-icon.png",
               "favicon-20261201.ico", "favicon-20261201.png",
-              "apple-touch-icon-20261201.png",
-              "favicon-home-20261201.ico", "favicon-home-20261201.png",
-              "apple-touch-icon-home-20261201.png"]
+              "apple-touch-icon-20261201.png"]
 
 # 运行时需要 + 必须保留的 fallback（见上方说明）
 LIB_FILES = [
