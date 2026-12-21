@@ -1,0 +1,1267 @@
+/* ============================================================================
+   博物馆中药 × 甲骨触控台 · Touch UI v2 控制器
+   ----------------------------------------------------------------------------
+   · 只做展示层与状态（左侧档案 / 右侧证据 Tab / 选择弹层 / 细节观察 / 复位）
+   · 复用现有：HERB_INFO、HERB_LITERATURE、MED_INFO、WORKSHOP_FLOW、PART_INFO、
+     ORACLE_GLYPHS、activateHerb/setHerb/setSection/sampleGlyph3D/openProcessingView
+   · 不修改 Three.js 场景、模型、路由参数与数据接口
+   ========================================================================== */
+(function () {
+  'use strict';
+  if (window.__TUI_V2__) return;
+  window.__TUI_V2__ = true;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var isFn = function (n) { return typeof window[n] === 'function'; };
+  var has = function (n) { try { return typeof eval(n) !== 'undefined'; } catch (e) { return false; } };
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function fmtQuote(q) {
+    // 「…」原文金色高亮；保留换行
+    return esc(q).replace(/「[^」]*」/g, function (m) { return '<em>' + m + '</em>'; });
+  }
+
+  /* ------------------------------------------------------------------ 配置 */
+  var HERB_LIST = [
+    { id: 'sanqi',   seal: '三', name: '三七',       latin: 'Panax notoginseng',   desc: '化瘀止血 · 活血定痛' },
+    { id: 'xue',     seal: '雪', name: '雪上一枝蒿', latin: 'Aconitum brachypodum', desc: '祛风除湿 · 有大毒，不可自行服用', toxic: true },
+    { id: 'baizhi',  seal: '芷', name: '白芷',       latin: 'Angelica dahurica',   desc: '散风除湿 · 通窍止痛' },
+    { id: 'renshen', seal: '参', name: '人参',       latin: 'Panax ginseng',       desc: '大补元气 · 复脉固脱' }
+  ];
+  // 警示卡文案：来自任务书定稿与项目既有条目（不新增剂量/医学结论）
+  var TUI_META = {
+    sanqi:   { originCn: '五加科人参属 · 干燥根及根茎', warnLabel: '基原提示', warn: '土三七与今之三七基原不同，不可混用；用量与禁忌遵药典及医师指导。', warnCls: '' },
+    xue:     { originCn: '毛茛科乌头属 · 干燥块根',     warnLabel: '毒性警示', warn: '有大毒，不可自行服用。内服须炮制并遵医嘱；外用亦须严格控量。', warnCls: '', idShort: '纺锤形 · 断面粉性' },
+    baizhi:  { originCn: '伞形科当归属 · 干燥根',       warnLabel: '使用注意', warn: '阴虚血热者慎用；不宜与藜芦同用。用量与用法遵药典及医师指导。', warnCls: 'calm', idShort: '圆锥形 · 棕色油点', compact: true },
+    renshen: { originCn: '五加科人参属 · 干燥根及根茎', warnLabel: '使用注意', warn: '不宜与藜芦、五灵脂同用。用量与用法遵医嘱。', warnCls: 'calm',
+      // 人参条目文字较长：chip 取同源短词、「鉴别」取同条短句，保证左栏一屏内完整可读
+      chips: ['微温', '归脾、肺、心、肾经'], idShort: '特异香气 · 点状树脂道', compact: true }
+  };
+  // 研究 Tab 只使用项目已有成分资料（PART_INFO / STRUCT 图），缺失处如实留空
+  var TUI_RESEARCH = {
+    sanqi:  { formula: 'Rg1  C42H72O14\nRb1  C54H92O23', note: '三七皂苷类成分；图为《中药学》指标成分结构资料。' },
+    xue:    { formula: 'C34H47NO11  乌头碱 Aconitine', note: '二萜类生物碱；结构图取自项目既有成分资料。' },
+    baizhi: { formula: 'C16H14O4  欧前胡素 Imperatorin', note: '呋喃香豆素类成分；结构图取自项目既有成分资料。' }
+  };
+
+  var KIOSK = false;
+  try { KIOSK = /[?&]kiosk=1\b/.test(location.search); } catch (e) {}
+  var LOWQ = false;
+  try { LOWQ = /[?&]quality=low\b/.test(location.search) || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) {}
+
+  /* ---------------------------------------------------------------- 工具函数 */
+  function toast(msg) {
+    var el = $('herbToast');
+    if (!el) return;
+    el.textContent = msg;
+    el.style.opacity = '1';
+    el.style.transform = 'translate(-50%, 0)';
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function () { el.style.opacity = '0'; el.style.transform = 'translate(-50%, 10px)'; }, 2600);
+  }
+  function setState(st) {
+    if (document.body.dataset.state !== st) document.body.dataset.state = st;
+  }
+  function updatePageState() {
+    if (!document.body.classList.contains('tui')) return;
+    var overlay = document.querySelector('.tui-overlay.open') || ($('tuiObserve') && $('tuiObserve').classList.contains('open'));
+    setState(overlay ? 'focus' : 'browse');
+  }
+  function curHerbInfo() {
+    try { return (typeof HERB_INFO !== 'undefined' && HERB_INFO[HERB]) || null; } catch (e) { return null; }
+  }
+  function curHerbName() { try { return typeof HERB !== 'undefined' ? HERB : 'sanqi'; } catch (e) { return 'sanqi'; } }
+
+  /* ============================================================ 1. 底部 dock */
+  function buildDock() {
+    if ($('tuiDock')) return;
+    var d = document.createElement('nav');
+    d.id = 'tuiDock';
+    d.setAttribute('aria-label', '展项操作');
+    d.innerHTML =
+      '<button class="tui-dock-btn" id="tuiDockGesture" type="button"><span class="dot"></span>手势控制</button>' +
+      '<button class="tui-dock-btn" id="tuiDockFs" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>全屏</button>' +
+      '<button class="tui-dock-btn primary" id="tuiDockPicker" type="button" aria-haspopup="dialog">药材 · <span class="cur">三七</span><span class="caret">▾</span></button>';
+    document.body.appendChild(d);
+    $('tuiDockGesture').addEventListener('click', function () {
+      if (isFn('toggleCamera')) { try { window.toggleCamera(); } catch (e) {} }
+      setTimeout(syncCam, 350);
+    });
+    $('tuiDockFs').addEventListener('click', function () {
+      var b = $('btnFs'); if (b) b.click();
+    });
+    $('tuiDockPicker').addEventListener('click', function () {
+      if (document.body.classList.contains('herb-mode')) openPicker(); else openGlyphPicker();
+    });
+    syncCam();
+  }
+  function syncCam() {
+    var on = false;
+    try { on = (typeof cam !== 'undefined' && cam && cam.on); } catch (e) {}
+    ['tuiDockGesture', 'tuiGesture'].forEach(function (id) {
+      var b = $(id); if (b) b.classList.toggle('on', !!on);
+    });
+  }
+  function updateDock() {
+    var b = $('tuiDockPicker'); if (!b) return;
+    var herbMode = document.body.classList.contains('herb-mode');
+    if (herbMode) {
+      var info = curHerbInfo();
+      b.innerHTML = '药材 · <span class="cur">' + esc(info ? info.name : '三七') + '</span><span class="caret">▾</span>';
+      b.setAttribute('aria-label', '选择药材');
+    } else {
+      var g = (typeof curGlyph3D !== 'undefined' && curGlyph3D) || null;
+      b.innerHTML = '字形 · <span class="cur">' + esc(g && g.ch ? g.ch : '心') + '</span><span class="caret">▾</span>';
+      b.setAttribute('aria-label', '选择甲骨字形');
+    }
+  }
+
+  /* ============================================================ 2. 顶部栏 */
+  function buildTopbar() {
+    if ($('tuiTopbar')) return;
+    var h = document.createElement('header');
+    h.id = 'tuiTopbar';
+    h.innerHTML =
+      '<button class="tui-round" id="tuiBack" type="button" aria-label="返回展厅选择" title="返回展厅选择"><svg viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 1 L2 10 L10 19"/></svg></button>' +
+      '<div id="tuiCrumb"><b id="tuiCrumbHall">本草厅</b><i>·</i><span id="tuiCrumbItem">三七</span></div>' +
+      '<div class="tui-top-actions">' +
+        '<button class="tui-ghost" id="tuiGesture" type="button"><span class="dot"></span>手势控制</button>' +
+        '<button class="tui-ghost" id="tuiFs" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>全屏</button>' +
+      '</div>';
+    document.body.appendChild(h);
+    $('tuiBack').addEventListener('click', function () {
+      var proc = $('procModal');
+      if (proc && proc.classList.contains('open')) { try { closeProcModal(); } catch (e) {} return; }
+      var part = $('partModal');
+      if ((part && part.classList.contains('open')) || (typeof PV !== 'undefined' && PV.on)) { try { closePartModal(); } catch (e) {} return; }
+      if ($('tuiObserve') && $('tuiObserve').classList.contains('open')) { closeObserve(); return; }
+      var home = (location.protocol === 'file:' ? 'index.html' : (location.pathname.replace(/[^/]*$/, '') || '/'));
+      if (KIOSK) home += (home.indexOf('?') >= 0 ? '&' : '?') + 'kiosk=1';
+      try { location.replace(home); } catch (e) { location.href = home; }
+    });
+    $('tuiGesture').addEventListener('click', function () {
+      if (isFn('toggleCamera')) { try { window.toggleCamera(); } catch (e) {} }
+      setTimeout(syncCam, 350);
+    });
+    $('tuiFs').addEventListener('click', function () { var b = $('btnFs'); if (b) b.click(); });
+  }
+  function updateCrumb() {
+    var herbMode = document.body.classList.contains('herb-mode');
+    var hall = $('tuiCrumbHall'), item = $('tuiCrumbItem');
+    if (!hall || !item) return;
+    if (herbMode) {
+      hall.textContent = '本草厅';
+      var info = curHerbInfo(); item.textContent = info ? info.name : '三七';
+    } else {
+      hall.textContent = '甲骨厅';
+      var g = (typeof curGlyph3D !== 'undefined' && curGlyph3D) || null;
+      item.textContent = g && g.ch ? g.ch : '心';
+    }
+  }
+
+  /* ============================================================ 3. 左侧药物档案 */
+  function tuiChips(info, meta) {
+    if (meta && meta.chips && meta.chips.length) {
+      return meta.chips.map(function (t) { return { t: t, cls: '' }; });
+    }
+    var chips = (info.chips || []);
+    var bad = chips.some(function (c) { return /…|\.\.\./.test(c[1] || ''); });
+    if (!bad && chips.length) {
+      return chips.map(function (c) { return { t: c[1], cls: c[0] === 'toxic' ? 'toxic' : '' }; });
+    }
+    // 数据里 chip 被截断（如人参）→ 从同源 rows 重新取短词，不另造内容
+    var rows = info.rows || [];
+    var get = function (k) { var r = rows.filter(function (x) { return x[0] === k; })[0]; return r ? String(r[2] || '').replace(/[。；;]/g, '') : ''; };
+    var nature = get('性味'), mer = get('归经'), out = [];
+    var parts = nature.split(/[，,]/).map(function (s) { return s.trim(); }).filter(Boolean);
+    if (parts.length > 1) { out.push(parts[parts.length - 1]); }
+    if (mer) out.push(mer);
+    if (parts.length > 1) out.push(parts.slice(0, parts.length - 1).join(' · '));
+    if (!out.length && nature) out.push(nature);
+    return out.map(function (t) { return { t: t, cls: '' }; });
+  }
+  function leftRowsHtml(info, meta) {
+    var rows = (info.rows || []).filter(function (r) { return ['性味', '归经', '功效', '鉴别'].indexOf(r[0]) >= 0; });
+    if (!rows.length) rows = (info.rows || []).slice(0, 4);
+    return rows.map(function (r) {
+      var useShort = !!(meta && r[0] === '鉴别' && meta.idShort);
+      var v = useShort ? meta.idShort : r[2];
+      var small = useShort ? '' : ((meta && meta.compact && r[0] === '功效') ? '' : r[3]);
+      return '<div class="tui-row"><div class="k">' + esc(r[0]) + '</div><div class="v">' + esc(v) +
+        (small ? '<small>' + esc(small) + '</small>' : '') + '</div></div>';
+    }).join('');
+  }
+  function tuiRenderHerbCard() {
+    if (!document.body.classList.contains('tui')) return;   // 中药厅已回到原版界面
+    var box = $('hcBody'); if (!box) return;
+    var herb = curHerbName();
+    var info = curHerbInfo();
+    if (!info) { box.innerHTML = '<div class="tui-eyebrow"><span class="cn">药物档案</span><span class="en">HERB PROFILE</span></div><div class="tui-empty">当前药材资料待补充。</div>'; return; }
+    var meta = TUI_META[herb] || {};
+    var originCn = meta.originCn || info.origin || '';
+    var chips = tuiChips(info, meta);
+    box.innerHTML =
+      '<div class="tui-eyebrow"><span class="cn">药物档案</span><span class="en">HERB PROFILE</span></div>' +
+      '<h1 class="tui-h1' + (String(info.name || '').length >= 5 ? ' long' : '') + '">' + esc(info.name) + '</h1>' +
+      '<div class="tui-pinyin">' + esc(info.en || '') + '</div>' +
+      '<div class="tui-latin">' + esc(info.latin || '') + '</div>' +
+      '<div class="tui-chips">' + chips.map(function (c) { return '<span class="tui-chip ' + c.cls + '">' + esc(c.t) + '</span>'; }).join('') + '</div>' +
+      '<div class="tui-origin">' + esc(originCn) + '<span class="en">' + esc(info.originEn || '') + '</span></div>' +
+      '<div class="tui-divider"></div>' +
+      '<div class="tui-rows">' + leftRowsHtml(info, meta) + '</div>' +
+      (meta.warn ? '<div class="tui-notice ' + (meta.warnCls || '') + '"><b>' + esc(meta.warnLabel || '提示') + '：</b>' + esc(meta.warn) + '</div>' : '') +
+      '<button class="tui-cta" id="tuiCtaObserve" type="button"><span>进入细节观察</span><span class="arrow">→</span></button>';
+    var cta = $('tuiCtaObserve');
+    if (cta) cta.addEventListener('click', function () { openObserve('section'); });
+    var card = $('herbCard'); if (card) { card.classList.add('tui-panel'); card.classList.remove('folded'); }
+  }
+  function updateHerbTop() {
+    // 旧的中央标题（#label）继续由原脚本更新；新层只同步面包屑与右栏
+    updateCrumb(); updateDock();
+  }
+
+  /* ============================================================ 4. 右侧本草证据 */
+  var tabState = { herb: '古籍', oracle: '卜辞' };
+  function booksOf(herb) {
+    var lit = (typeof HERB_LITERATURE !== 'undefined' && HERB_LITERATURE[herb]) || null;
+    if (!lit) return [];
+    return ['diannan', 'bencao', 'clinical'].filter(function (k) { return lit[k]; }).map(function (k) { return lit[k]; });
+  }
+  function bookMeta(title) {
+    var t = String(title || '');
+    if (t.indexOf('本草纲目') >= 0) return '明 · 李时珍';
+    if (t.indexOf('滇南本草') >= 0) return '明 · 兰茂';
+    if (t.indexOf('神农本草经') >= 0) return '先秦至汉 · 佚名';
+    return '教材与文献';
+  }
+  function evidenceTabHtml(herb, info, tab) {
+    if (tab === '古籍') {
+      var books = booksOf(herb);
+      if (!books.length) return '<div class="tui-book"><h3>古籍文献<small>待补充</small></h3><p class="tui-src">本项目尚未录入该药材的古籍引文。</p></div>';
+      return books.map(function (b, i) {
+        var isClinical = (b.title || '').indexOf('临床') >= 0;
+        if (isClinical) {
+          return '<article class="tui-clinical"><h3>' + esc(b.title) + '</h3><p>' + esc(b.quote || '') + '</p>' +
+            (b.note ? '<p class="foot">' + esc(b.note) + '。科普展示不替代诊疗。</p>' : '') + '</article>';
+        }
+        return '<article class="tui-book"><h3>' + esc(b.title) + '<span>' + esc(bookMeta(b.title)) + '</span></h3>' +
+          '<p class="tui-quote">' + fmtQuote(b.quote || '') + '</p>' +
+          (b.note ? '<p class="tui-src">' + esc(b.note) + '</p>' : '') + '</article>';
+      }).join('');
+    }
+    if (tab === '炮制') {
+      var flow = [];
+      try { flow = (typeof WORKSHOP_FLOW !== 'undefined' && WORKSHOP_FLOW[herb]) || []; } catch (e) {}
+      var procRows = [];
+      ((info.tabs || []).filter(function (t) { return t.k === '炮制'; })[0] || {}).rows &&
+        (procRows = ((info.tabs || []).filter(function (t) { return t.k === '炮制'; })[0] || {}).rows || []);
+      var html = '';
+      if (flow.length) {
+        html += '<p class="tui-lead">' + esc(info.name) + '的炮制工艺流程。点击任一步骤，在中央 3D 标本上观看对应工序。</p>';
+        html += '<ol class="tui-steps">' + flow.map(function (s, i) {
+          return '<li><button class="tui-step" type="button" data-icon="' + esc(s.icon) + '">' +
+            '<span class="num">' + (i + 1) + '</span><b>' + esc(s.zh || s.k) + '<em>' + esc(s.en || '') + '</em></b>' +
+            '<p>' + esc(s.why || '') + '</p><span class="go">在 3D 中观看 →</span></button></li>';
+        }).join('') + '</ol>';
+        html += '<div class="tui-notice calm"><b>观看提示：</b>进入 3D 炮制演示后，可用部位卡关闭本页返回全株。演示动画不自动播放声音。</div>';
+      } else {
+        html += '<p class="tui-lead">' + esc(info.name) + '的炮制要点（据《中药学》教材整理）。</p>';
+        if (procRows.length) {
+          html += '<div class="tui-book"><h3>炮制与用法<small>Processing</small></h3>' + procRows.map(function (r) {
+            return '<p class="tui-quote" style="margin-bottom:10px">' + esc(r[0]) + '　' + esc(r[2]) + '</p>';
+          }).join('') + '</div>';
+        }
+        html += '<div class="tui-notice calm"><b>素材说明：</b>该药材的 3D 炮制分步演示尚未制作，当前仅提供教材文字与操作要点，不播放替代动画。</div>';
+      }
+      return html;
+    }
+    if (tab === '观察') {
+      var hasSec = !!OBS_SPEC[herb] && !!OBS_SPEC[herb].section;
+      var obs = [
+        ['切', '切面', 'Cross-section', hasSec ? '结构示意图' : '素材待补充', 'section'],
+        ['微', '显微', 'Microscopy', '素材待补充', 'micro'],
+        ['品', '品种对比', 'Comparison', '素材待补充', 'compare'],
+        ['部', '部位', 'Parts', '根及根茎等', 'parts']
+      ];
+      return '<p class="tui-lead">在观察页中查看' + esc(info.name) + '的切面、显微、品种与药用部位资料；标注位置由项目数据给出。</p>' +
+        '<div class="tui-obslinks">' + obs.map(function (o) {
+          return '<button class="tui-obsrow" type="button" data-obs="' + o[4] + '"><span class="ic">' + o[0] + '</span>' +
+            '<span><b>' + o[1] + '</b><i>' + o[2] + '</i></span><span class="state">' + o[3] + ' →</span></button>';
+        }).join('') + '</div>' +
+        '<button class="tui-cta" id="tuiCtaObserve2" type="button"><span>进入细节观察</span><span class="arrow">→</span></button>' +
+        '<div class="tui-notice jade"><b>素材说明：</b>无真实照片的栏目以「素材待补充」明示，不使用 AI 图或错误物种图片代替鉴定图。</div>';
+    }
+    if (tab === '研究') {
+      var rs = TUI_RESEARCH[herb];
+      var targetPart = '';
+      try { var mi = (typeof MED_INFO !== 'undefined' && MED_INFO[herb]) || null; if (mi && mi.text) targetPart = mi.text; } catch (e) {}
+      if (!targetPart) targetPart = String((TUI_META[herb] || {}).originCn || info.origin || '').split('·').pop().trim() || '药用部位';
+      var idNote = (info.rows && (info.rows.filter(function (r) { return r[0] === '鉴别'; })[0] || [])[2]) || '';
+      var html = '<div class="tui-book"><h3>研究对象<small>Target part</small></h3><p class="tui-quote">' + esc(targetPart) + '</p>' +
+        (idNote ? '<p class="tui-src">药材鉴别要点：' + esc(idNote) + '</p>' : '') +
+        '<p class="tui-src">现代研究资料所涉部位主要为药用部位，不套用于叶、果等其他部位。</p></div>';
+      if (rs) {
+        html += '<div class="tui-research-formula"><div class="f-txt">' + esc(rs.formula) + '</div>' +
+          '<img src="' + esc(structImgUrl(herb)) + '" alt="指标成分结构示意" loading="lazy" onerror="this.style.display=\'none\'"></div>';
+        html += '<div class="tui-book"><h3>指标成分<small>Compounds</small></h3><p class="tui-src">' + esc(rs.note) + '</p></div>';
+      } else {
+        html += '<div class="tui-book"><h3>指标成分<small>Compounds</small></h3><p class="tui-src">该药材的现代研究成分资料尚未录入（待补充），此处不生成或推断任何成分结论。</p></div>';
+      }
+      return html + '<div class="tui-notice calm"><b>证据边界：</b>以上为科普展示所用的成分结构资料，不构成疗效结论；科普内容不替代医师诊断与用药。</div>';
+    }
+    return '';
+  }
+  function structImgUrl(herb) {
+    try {
+      if (typeof structureFileFor === 'function' && typeof structureAssetUrl === 'function') {
+        return structureAssetUrl(structureFileFor(herb, 'root'), false);
+      }
+    } catch (e) {}
+    return 'libs/struct_rg1.png';
+  }
+  function tuiRenderEvidence() {
+    if (!document.body.classList.contains('tui')) return;   // 中药厅已回到原版界面
+    var box = $('lcBody'); if (!box) return;
+    var card = $('literatureCard'); if (card) { card.classList.add('tui-panel'); card.style.top = ''; card.style.maxHeight = ''; }
+    var herb = curHerbName(), info = curHerbInfo();
+    var tab = tabState.herb;
+    var tabs = [['古籍', '古籍'], ['炮制', '炮制'], ['观察', '观察'], ['研究', '研究']];
+    var html = '<div class="tui-eyebrow"><span class="cn">本草证据</span><span class="en">HERB EVIDENCE</span></div>' +
+      '<div class="tui-tabs" role="tablist">' + tabs.map(function (t) {
+        return '<button class="tui-tab' + (tab === t[0] ? ' on' : '') + '" type="button" role="tab" data-tab="' + t[0] + '" aria-selected="' + (tab === t[0]) + '">' + t[1] + '</button>';
+      }).join('') + '</div>' +
+      '<div class="tui-scroll" id="tuiEvidenceScroll">' + (info ? evidenceTabHtml(herb, info, tab) : '<div class="tui-empty">证据资料待补充。</div>') + '</div>';
+    box.innerHTML = html;
+    box.querySelectorAll('.tui-tab').forEach(function (b) {
+      b.addEventListener('click', function () { tabState.herb = b.dataset.tab; tuiRenderEvidence(); });
+    });
+    box.querySelectorAll('.tui-step').forEach(function (b) {
+      b.addEventListener('click', function () { tuiRunProcess(b.dataset.icon, b); });
+    });
+    box.querySelectorAll('.tui-obsrow').forEach(function (b) {
+      b.addEventListener('click', function () { openObserve(b.dataset.obs); });
+    });
+    var c2 = $('tuiCtaObserve2'); if (c2) c2.addEventListener('click', function () { openObserve('section'); });
+  }
+  function tuiRunProcess(icon, btn) {
+    var herb = curHerbName();
+    var flow = [];
+    try { flow = (typeof WORKSHOP_FLOW !== 'undefined' && WORKSHOP_FLOW[herb]) || []; } catch (e) {}
+    if (!flow.length) { toast('该药材的 3D 炮制分步演示待补充，详见教材要点。'); return; }
+    var step = flow.filter(function (s) { return s.icon === icon; })[0] || flow[0];
+    if (btn) { var all = document.querySelectorAll('.tui-step.on'); all.forEach(function (x) { x.classList.remove('on'); }); btn.classList.add('on'); }
+    try {
+      if (typeof openProcessingView === 'function') openProcessingView(step.icon);
+      setState('focus');
+    } catch (e) { toast('无法启动炮制演示，请稍后重试。'); }
+  }
+
+  /* ============================================================ 5. 药材选择弹层 */
+  function ensureOverlay(id, inner) {
+    var ov = $(id);
+    if (ov) return ov;
+    ov = document.createElement('div');
+    ov.id = id; ov.className = 'tui-overlay'; ov.setAttribute('aria-hidden', 'true');
+    ov.innerHTML = inner;
+    document.body.appendChild(ov);
+    return ov;
+  }
+  function openPicker() {
+    var ov = $('tuiPickerModal');
+    if (!ov) {
+      ov = ensureOverlay('tuiPickerModal',
+        '<div class="tui-scrim" data-close="1"></div>' +
+        '<section class="tui-picker" role="dialog" aria-modal="true" aria-labelledby="tuiPickerTitle">' +
+          '<header class="tui-picker-head"><h2 class="tui-picker-title" id="tuiPickerTitle">选择药材<span>HERB LIST</span></h2>' +
+          '<button class="tui-round" type="button" data-close="1" aria-label="关闭">×</button></header>' +
+          '<div class="tui-picker-grid" id="tuiPickerGrid"></div>' +
+          '<footer class="tui-picker-foot"><span>选择后切换至对应标本页，并重置视角与选中部位</span>' +
+          '<button class="tui-link" type="button" id="tuiCatBtn">中药分类 · 21 类 →</button></footer>' +
+        '</section>');
+      ov.addEventListener('click', function (e) {
+        if (e.target && e.target.getAttribute && e.target.getAttribute('data-close')) closePicker();
+      });
+      $('tuiCatBtn').addEventListener('click', function () {
+        closePicker();
+        var hp = $('hpLibrary');
+        if (hp) hp.click();
+      });
+    }
+    var cur = curHerbName();
+    $('tuiPickerGrid').innerHTML = HERB_LIST.map(function (h) {
+      return '<button class="tui-opt' + (h.id === cur ? ' on' : '') + '" type="button" data-herb="' + h.id + '">' +
+        '<span class="tui-seal">' + h.seal + '</span>' +
+        '<span class="tui-opt-main"><span class="tui-opt-name">' + esc(h.name) + '</span>' +
+        '<span class="tui-opt-latin">' + esc(h.latin) + '</span>' +
+        '<span class="tui-opt-desc' + (h.toxic ? ' toxic' : '') + '">' + esc(h.desc) + '</span></span></button>';
+    }).join('');
+    $('tuiPickerGrid').querySelectorAll('.tui-opt').forEach(function (b) {
+      b.addEventListener('click', function () { pickHerb(b.dataset.herb); });
+    });
+    openOverlay(ov);
+    var first = ov.querySelector('.tui-opt.on') || ov.querySelector('.tui-opt'); if (first) first.focus();
+  }
+  function pickHerb(id) {
+    closePicker();
+    var h = HERB_LIST.filter(function (x) { return x.id === id; })[0];
+    try {
+      if (isFn('setHerb')) window.setHerb(id);
+    } catch (e) { console.warn('[tui] setHerb failed', e); }
+    resetPartSelection();
+    if (h) toast('已切换至 · ' + h.name);
+  }
+  function resetPartSelection() {
+    try {
+      if (isFn('resetHerbView')) window.resetHerbView();
+      if (isFn('resetHerbZoom')) window.resetHerbZoom();
+    } catch (e) {}
+  }
+  function closePicker() {
+    var ov = $('tuiPickerModal'); if (ov) { ov.classList.remove('open'); ov.setAttribute('aria-hidden', 'true'); }
+    updatePageState();
+  }
+  function openOverlay(ov) { ov.classList.add('open'); ov.setAttribute('aria-hidden', 'false'); updatePageState(); }
+
+  /* ============================================================ 6. 字形选择弹层（甲骨厅） */
+  function openGlyphPicker() {
+    var ov = $('tuiGlyphModal');
+    if (!ov) {
+      ov = ensureOverlay('tuiGlyphModal',
+        '<div class="tui-scrim" data-close="1"></div>' +
+        '<section class="tui-picker" role="dialog" aria-modal="true" aria-labelledby="tuiGlyphTitle">' +
+          '<header class="tui-picker-head"><h2 class="tui-picker-title" id="tuiGlyphTitle">选择甲骨字形<span>ORACLE GLYPHS</span></h2>' +
+          '<button class="tui-round" type="button" data-close="1" aria-label="关闭">×</button></header>' +
+          '<input class="tui-glyph-search" id="tuiGlyphSearch" type="search" placeholder="搜索：字 / 拼音 / 释义（如 心、xin、脏腑）" autocomplete="off">' +
+          '<div class="tui-glyph-grid" id="tuiGlyphGrid"></div>' +
+          '<footer class="tui-picker-foot"><span>仅列出项目内置甲骨文字形库中已收录的字形；未收录者不作甲骨字展示</span>' +
+          '<button class="tui-link" type="button" id="tuiAnyCharBtn">任意字 · 楷体示意 →</button></footer>' +
+        '</section>');
+      ov.addEventListener('click', function (e) {
+        if (e.target && e.target.getAttribute && e.target.getAttribute('data-close')) closeGlyphPicker();
+      });
+      $('tuiAnyCharBtn').addEventListener('click', function () {
+        closeGlyphPicker();
+        var bg = $('btnGlyphs');
+        if (bg) bg.click();     // 打开原有字形面板（含「任意字·楷体」输入）
+      });
+      $('tuiGlyphSearch').addEventListener('input', function () { renderGlyphGrid(this.value); });
+    }
+    renderGlyphGrid('');
+    openOverlay(ov);
+    var s = $('tuiGlyphSearch'); if (s) setTimeout(function () { try { s.focus(); } catch (e) {} }, 60);
+  }
+  function renderGlyphGrid(q) {
+    var grid = $('tuiGlyphGrid'); if (!grid) return;
+    var all = [];
+    try { all = (typeof ORACLE_GLYPHS !== 'undefined' && ORACLE_GLYPHS) || []; } catch (e) {}
+    var cur = (typeof curGlyph3D !== 'undefined' && curGlyph3D) || null;
+    var qq = String(q || '').trim().toLowerCase();
+    var list;
+    if (!qq) {
+      list = all.filter(function (g) { return g.curated; });
+      if (!list.length) list = all.slice(0, 48);
+    } else {
+      list = all.filter(function (g) {
+        return (g.ch && String(g.ch).toLowerCase().indexOf(qq) >= 0) || (g.py && g.py.indexOf(qq) >= 0) || (g.intro && g.intro.indexOf(qq) >= 0) || (g.tag && g.tag.indexOf(qq) >= 0);
+      }).slice(0, 60);
+    }
+    if (!list.length) { grid.innerHTML = '<div class="tui-empty" style="grid-column:1/-1">未找到匹配的字形。请尝试其它关键词，或使用主页「任意字」搜索。</div>'; return; }
+    grid.innerHTML = list.map(function (g) {
+      return '<button class="tui-gopt' + (cur && cur.ch === g.ch ? ' on' : '') + '" type="button" data-ch="' + esc(g.ch) + '">' +
+        '<span class="gg">' + esc(glyphCharOf(g)) + '</span><span class="gn">' + esc(g.ch) + '</span></button>';
+    }).join('');
+    grid.querySelectorAll('.tui-gopt').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var ch = b.dataset.ch;
+        var spec = list.filter(function (g) { return g.ch === ch; })[0];
+        if (!spec) return;
+        closeGlyphPicker();
+        try {
+          if (typeof sampleGlyph3D === 'function') sampleGlyph3D(spec, false, true);
+          else return;
+        } catch (e) { console.warn('[tui] sampleGlyph3D failed', e); }
+        setTimeout(function () { try { tuiRenderOracle(); } catch (e) {} }, 30);
+      });
+    });
+  }
+  function glyphCharOf(g) {
+    try { return g && g.code ? String.fromCodePoint(parseInt(g.code.slice(1), 16)) : (g ? g.ch : ''); } catch (e) { return g ? g.ch : ''; }
+  }
+  function closeGlyphPicker() {
+    var ov = $('tuiGlyphModal'); if (ov) { ov.classList.remove('open'); ov.setAttribute('aria-hidden', 'true'); }
+    updatePageState();
+  }
+
+  /* ============================================================ 7. 甲骨厅面板 */
+  function buildOraclePanels() {
+    if ($('tuiOracleLeft')) return;
+    var l = document.createElement('aside');
+    l.id = 'tuiOracleLeft'; l.className = 'tui-panel tui-left'; l.setAttribute('aria-label', '字形档案');
+    var r = document.createElement('aside');
+    r.id = 'tuiOracleRight'; r.className = 'tui-panel tui-right'; r.setAttribute('aria-label', '甲骨证据');
+    document.body.appendChild(l); document.body.appendChild(r);
+  }
+  function oracleHerbLinks(ch) {
+    var rels = [];
+    try {
+      for (var id in HERB_ORACLE_INFO) {
+        if (!Object.prototype.hasOwnProperty.call(HERB_ORACLE_INFO, id)) continue;
+        var info = HERB_ORACLE_INFO[id];
+        if (String(info.name || '').indexOf(ch) >= 0) {
+          var story = (HERB_GLYPH_STORY[id] || {})[ch] || null;
+          rels.push({ id: id, name: info.name, story: story, isRecorded: !/现代字标示|未收/.test(info.note || '') });
+        }
+      }
+    } catch (e) {}
+    return rels;
+  }
+  function oracleTabHtml(g, tab) {
+    var isText = g && g.mode === 'text';
+    if (tab === '卜辞') {
+      return '<div class="tui-book"><h3>卜辞释文<small>待核校</small></h3>' +
+        '<p class="tui-src">本项目字形库未录入该字的卜辞原文、断代与《甲骨文合集》等著录编号；此处不生成或推演卜辞。</p></div>' +
+        (g.intro ? '<div class="tui-book"><h3>释形<small>字形释读</small></h3><p class="tui-quote">' + esc(g.intro) + '</p>' +
+          (g.tag ? '<p class="tui-src">标签：' + esc(g.tag) + '</p>' : '') + '</div>' : '<div class="tui-empty">本字库未附该字的释读说明。</div>') +
+        '<div class="tui-notice calm"><b>说明：</b>释读为项目字库所载科普说明；未录入的卜辞与考证结论不在此处臆补。</div>';
+    }
+    if (tab === '造字') {
+      return '<p class="tui-lead">粒子聚形演示：点击下方按钮，中央星尘将重新聚合成当前甲骨字形。</p>' +
+        '<button class="tui-cta" id="tuiReplayGlyph" type="button"><span>重新聚形</span><span class="arrow">↻</span></button>' +
+        '<div class="tui-book"><h3>演示说明<small>About</small></h3>' +
+        '<p class="tui-src">当前为现有「粒子聚形」动画：由散开的星尘汇聚为字形，再随气体散开。项目尚未录入象形／形声／假借的分镜脚本，此处不冒充文字学定论。</p></div>' +
+        '<div class="tui-notice calm"><b>学术口径：</b>小篆、隶书、楷书仅作后世演变节点，不能倒推为商代甲骨字形。</div>';
+    }
+    if (tab === '药字') {
+      if (isText) return '<div class="tui-empty">该字为楷体示意，未见可靠甲骨著录，不作药字关联与字形溯源。</div>';
+      var rels = oracleHerbLinks(g.ch);
+      var html = '<p class="tui-lead">字与药名的关联仅说明「药名用字」的字形来源，不等于该药在商代已入药。</p>';
+      if (rels.length) {
+        html += rels.map(function (r) {
+          return '<div class="tui-book"><h3>' + esc(r.name) + ' · 「' + esc(g.ch) + '」<span>证据等级 D</span></h3>' +
+            '<p class="tui-quote">' + esc(r.story ? (r.story.title + '：' + r.story.text) : '该字见于药名写法，仅作古文字字形展示。') + '</p>' +
+            '<p class="tui-src">D · 暂无直接证据：未见与药效直接相关的甲骨卜辞记载，不作牵强附会。</p>' +
+            '<button class="tui-link" type="button" data-herb-link="' + r.id + '">查看本草 · ' + esc(r.name) + ' →</button></div>';
+        }).join('');
+      } else {
+        html += '<div class="tui-book"><h3>药字关联<small>暂无</small></h3><p class="tui-src">当前字尚未与四味展项药材建立药名用字关联；证据等级 D · 暂无直接证据。</p></div>';
+      }
+      html += '<div class="tui-notice calm"><b>证据等级：</b>A 甲骨直接相关 · B 字形／器物相关 · C 后世文献关联 · D 暂无直接证据。</div>';
+      return html;
+    }
+    if (tab === '考证') {
+      var rows = [
+        ['字形编码', 'Unicode 码位', g.code || '—'],
+        ['字形来源', 'Source', '项目内置甲骨文字形库（ORACLE_GLYPHS_INLINE）'],
+        ['释读标签', 'Tag', g.tag || '—'],
+        ['断代 / 著录', 'Period / Catalog', '未录入（待据权威著录核校）'],
+        ['后世演变', 'Evolution', '金文、小篆、隶书字形未录入，不作甲骨字形展示']
+      ];
+      return '<div class="tui-book"><h3>考证信息<small>Verification</small></h3><div class="tui-src" style="line-height:1.9">' +
+        rows.map(function (r) { return '<b style="color:#d8b878;font-weight:400">' + r[0] + '</b>　' + esc(r[2]); }).join('<br>') + '</div></div>' +
+        '<div class="tui-notice calm"><b>免责：</b>本页为科普展示，未录入的卜辞、断代与著录信息不作定论；字形释读以权威文字学资料为准。</div>';
+    }
+    return '';
+  }
+  function tuiRenderOracle() {
+    if (!document.body.classList.contains('tui')) return;
+    if (document.body.classList.contains('herb-mode')) return;
+    var g = null;
+    try { g = (typeof curGlyph3D !== 'undefined' && curGlyph3D) || null; } catch (e) {}
+    if (!g) g = { ch: '心', py: 'xin', tag: '', intro: '', code: '' };
+    var enMap = window.ORACLE_GLYPH_EN || {};
+    var en = enMap[g.ch] || '';
+    var isText = g.mode === 'text';
+    var left = $('tuiOracleLeft'), right = $('tuiOracleRight');
+    if (!left || !right) return;
+    var rec = !isText && g.code;
+    var notices = isText
+      ? '<div class="tui-notice"><b>未见可靠甲骨著录：</b>当前显示的是楷体字形，不能作为商代甲骨字形使用。</div>'
+      : '<div class="tui-notice calm"><b>学术口径：</b>未录入的字不作甲骨展示；小篆、隶书等后世字形只作演变节点，不能倒推为商代字形。</div>';
+    left.innerHTML =
+      '<div class="tui-eyebrow"><span class="cn">字形档案</span><span class="en">GLYPH PROFILE</span></div>' +
+      '<h1 class="tui-h1">' + esc(g.ch) + '</h1>' +
+      '<div class="tui-pinyin">' + esc(g.py || '') + (en ? (g.py ? ' · ' + esc(en) : esc(en)) : '') + '</div>' +
+      '<div class="tui-chips"><span class="tui-chip">' + (isText ? '楷体示意' : '甲骨文已收录') + '</span>' + (g.tag ? '<span class="tui-chip">' + esc(g.tag) + '</span>' : '') + '</div>' +
+      '<div class="tui-glyphbox"><div class="gb-glyph' + (isText || !rec ? ' modern' : '') + '">' + esc(isText || !rec ? g.ch : glyphCharOf(g)) + '</div>' +
+        '<div class="gb-meta"><b>' + esc(isText ? '未见可靠甲骨著录' : '甲骨字形') + '</b>' +
+        (g.code ? '字库码位 <code>' + esc(g.code) + '</code><br>' : '') +
+        '字形取自项目字库<br>断代与著录待核校</div></div>' +
+      '<div class="tui-divider"></div>' +
+      '<div class="tui-evo">' +
+        (rec ? '<div class="node cur"><div class="g">' + esc(glyphCharOf(g)) + '</div><div class="l">甲骨</div></div>' : '<div class="node cur"><div class="g none">未收录</div><div class="l">甲骨</div></div>') +
+        '<div class="node"><div class="g none">未收录</div><div class="l">金文</div></div>' +
+        '<div class="node"><div class="g none">未收录</div><div class="l">小篆</div></div>' +
+        '<div class="node"><div class="g none">未收录</div><div class="l">隶书</div></div>' +
+        '<div class="node"><div class="g regular">' + esc(g.ch) + '</div><div class="l">楷书</div></div>' +
+      '</div>' +
+      '<div class="tui-divider"></div>' +
+      '<div class="tui-rows oracle-rows"><div class="tui-row"><div class="k">释形</div><div class="v">' + esc(g.intro || '本字库未附该字的详细释义。') + '</div></div></div>' +
+      notices;
+
+    var tab = tabState.oracle;
+    var tabs = [['卜辞', '卜辞 · 文献'], ['造字', '造字动画'], ['药字', '药字关联'], ['考证', '考证说明']];
+    right.innerHTML = '<div class="tui-eyebrow"><span class="cn">甲骨证据</span><span class="en">ORACLE EVIDENCE</span></div>' +
+      '<div class="tui-tabs" role="tablist">' + tabs.map(function (t) {
+        return '<button class="tui-tab' + (tab === t[0] ? ' on' : '') + '" type="button" role="tab" data-otab="' + t[0] + '" title="' + t[1] + '" aria-label="' + t[1] + '" aria-selected="' + (tab === t[0]) + '">' + t[0] + '</button>';
+      }).join('') + '</div>' +
+      '<div class="tui-scroll" id="tuiOracleScroll">' + oracleTabHtml(g, tab) + '</div>';
+    right.querySelectorAll('.tui-tab').forEach(function (b) {
+      b.addEventListener('click', function () { tabState.oracle = b.dataset.otab; tuiRenderOracle(); });
+    });
+    var rp = $('tuiReplayGlyph');
+    if (rp) rp.addEventListener('click', function () {
+      var ok = tuiReplayGather();
+      toast(ok ? '正在重新聚形…' : '聚形演示暂时不可用');
+    });
+    right.querySelectorAll('[data-herb-link]').forEach(function (b) {
+      b.addEventListener('click', function () { jumpToHerb(b.dataset.herbLink, g.ch); });
+    });
+    updateCrumb(); updateDock();
+  }
+  function jumpToHerb(id, ch) {
+    try {
+      if (isFn('setSection')) window.setSection('herb');
+      if (isFn('setHerb')) window.setHerb(id);
+      tabState.herb = '古籍';
+    } catch (e) {}
+    var h = HERB_LIST.filter(function (x) { return x.id === id; })[0];
+    toast('自甲骨厅跳转 · ' + (h ? h.name : id) + (ch ? '（源字：' + ch + '）' : ''));
+  }
+  /* 造字动画 Tab：驱动现有待机聚形节奏（聚形 → 保持 → 散开），并锁住本轮不换字 */
+  function tuiReplayGather() {
+    try {
+      if (document.body.classList.contains('herb-mode')) return false;
+      var first = (typeof AMBIENT_FIRST_IDLE !== 'undefined') ? AMBIENT_FIRST_IDLE : 45;
+      var gatherS = (typeof AMBIENT_GATHER_SECS !== 'undefined') ? AMBIENT_GATHER_SECS : 1.6;
+      var holdS = (typeof AMBIENT_HOLD_SECS !== 'undefined') ? AMBIENT_HOLD_SECS : 4;
+      var disS = (typeof AMBIENT_DISPERSE_SECS !== 'undefined') ? AMBIENT_DISPERSE_SECS : 2;
+      var gapS = (typeof AMBIENT_GAP_SECS !== 'undefined') ? AMBIENT_GAP_SECS : 3;
+      ambientIdle = first + 0.02;           // 立即进入待机聚形节奏
+      clearInterval(tuiReplayGather._iv); clearTimeout(tuiReplayGather._to);
+      tuiReplayGather._iv = setInterval(function () {
+        try { if (ambient) ambientSwitched = true; } catch (e) {}   // 本轮不轮到下一个字
+      }, 50);
+      tuiReplayGather._to = setTimeout(function () {
+        clearInterval(tuiReplayGather._iv);
+        try { ambientIdle = 0; ambientSwitched = false; } catch (e) {}
+      }, (gatherS + holdS + disS + gapS) * 1000 + 200);
+      return true;
+    } catch (e) { return false; }
+  }
+
+  /* ============================================================ 8. 细节观察二级页 */
+  var OBS_SPEC = {
+    sanqi: {
+      section: {
+        title: '三七根横切面', sub: 'Radix Notoginseng · Cross-section', schematic: true,
+        desc: '三七主根横切面教学示意：外为木栓层与皮部，形成层环略呈波状，木质部宽广，导管与射线相间径向排列，断面呈放射状纹理，习称「菊花心」。',
+        source: '结构示意图 · 非显微实拍 · 据《中药学》《中国药典》三七性状与鉴别描述绘制',
+        annotations: [
+          { no: 1, name: '木栓层', plain: '根表面的保护组织，由数列木栓细胞构成。', x: 14, y: 57, lx: 15, ly: 25 },
+          { no: 2, name: '皮部', plain: '木栓层以内、形成层以外的部分；树脂道散在。', x: 27, y: 68, lx: 23, ly: 86 },
+          { no: 3, name: '形成层环', plain: '皮部与木质部的分界，环状可见。', x: 41, y: 75, lx: 44, ly: 91 },
+          { no: 4, name: '木质部', plain: '宽广，导管径向排列呈放射状（菊花心）。', x: 66, y: 36, lx: 76, ly: 17 },
+          { no: 5, name: '射线', plain: '自内向外径向排列的薄壁细胞列，构成放射状纹理。', x: 61, y: 54, lx: 82, ly: 55 }
+        ]
+      }
+    }
+  };
+  var OBS_MODES = [['section', '切面'], ['micro', '显微'], ['compare', '品种'], ['parts', '部位']];
+  var obsSt = { open: false, herb: 'sanqi', mode: 'section', item: null, zoom: 1, tx: 0, ty: 0, annotOn: true, infoTab: 'section' };
+  function partEntries(herb) {
+    var out = [];
+    try {
+      var mi = (typeof MED_INFO !== 'undefined' && MED_INFO[herb]) || null;
+      if (mi) out.push({ id: 'root', name: mi.text || '药用部位', en: mi.en || '', medicinal: true, desc: mi.desc || '', rows: mi.rows || [] });
+      var fl = (typeof MED_FLOWER !== 'undefined' && MED_FLOWER[herb]) || null;
+      if (fl) out.push({ id: 'flower', name: fl.text, en: fl.en || '', medicinal: false, desc: fl.desc || '', rows: fl.rows || [] });
+      var ex = (typeof MED_EXTRA !== 'undefined' && MED_EXTRA[herb]) || null;
+      if (ex) ['leaf', 'stem'].forEach(function (k) {
+        if (ex[k]) out.push({ id: k, name: ex[k].text, en: ex[k].en || '', medicinal: false, desc: ex[k].desc || '', rows: ex[k].rows || [] });
+      });
+    } catch (e) {}
+    if (!out.length) {
+      var info = curHerbInfo();
+      var rows = info ? (info.rows || []).slice() : [];
+      out.push({ id: 'root', name: (TUI_META[herb] && TUI_META[herb].originCn) || '药用部位', en: info ? (info.latin || '') : '', medicinal: true,
+        desc: (info ? (info.rows.filter(function (r) { return r[0] === '性状'; })[0] || [])[2] || '' : ''), rows: rows });
+    }
+    return out;
+  }
+  function obsItems() {
+    var herb = obsSt.herb, spec = OBS_SPEC[herb] || {};
+    if (obsSt.mode === 'section') {
+      if (spec.section) return [{ kind: 'schematic', id: 'section', title: spec.section.title, sub: spec.section.sub, data: spec.section }];
+      return [];
+    }
+    if (obsSt.mode === 'parts') {
+      return partEntries(herb).map(function (p, i) { return { kind: 'part', id: p.id, title: p.name.replace(/（.*?）/g, ''), sub: p.en || '', data: p, index: i }; });
+    }
+    return [];
+  }
+  function ensureObserve() {
+    var ov = $('tuiObserve'); if (ov) return ov;
+    ov = document.createElement('section');
+    ov.id = 'tuiObserve'; ov.setAttribute('aria-hidden', 'true');
+    ov.innerHTML =
+      '<div class="ob-bg" aria-hidden="true"></div>' +
+      '<header class="ob-head">' +
+        '<button class="tui-round" id="tuiObBack" type="button" aria-label="返回药材主页"><svg viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px"><path d="M10 1 L2 10 L10 19"/></svg></button>' +
+        '<h1>细节观察</h1><div class="ob-crumb" id="tuiObCrumb"></div>' +
+        '<div class="ob-tabs" id="tuiObTabs" role="tablist"></div>' +
+      '</header>' +
+      '<div class="ob-main">' +
+        '<div class="ob-viewer" id="tuiObViewer"><div id="tuiObStageWrap" style="display:flex;align-items:center;justify-content:center;width:100%;height:100%"></div>' +
+          '<div class="ob-zoom" id="tuiObZoom"><button type="button" data-zoom="out" aria-label="缩小">−</button><span class="zval" id="tuiObZVal">100%</span><button type="button" data-zoom="in" aria-label="放大">+</button><button type="button" data-zoom="reset">适应</button><button type="button" data-zoom="annot" id="tuiObAnnotBtn">标注</button></div>' +
+        '</div>' +
+        '<aside class="ob-info" id="tuiObInfo"></aside>' +
+      '</div>' +
+      '<div class="ob-rail" id="tuiObRail"></div>';
+    document.body.appendChild(ov);
+    $('tuiObBack').addEventListener('click', closeObserve);
+    $('tuiObZoom').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-zoom]'); if (!b) return;
+      var z = b.dataset.zoom;
+      if (z === 'in') obsSt.zoom = Math.min(2.5, obsSt.zoom + 0.25);
+      else if (z === 'out') obsSt.zoom = Math.max(1, obsSt.zoom - 0.25);
+      else if (z === 'reset') { obsSt.zoom = 1; obsSt.tx = 0; obsSt.ty = 0; }
+      else if (z === 'annot') obsSt.annotOn = !obsSt.annotOn;
+      applyObsZoom();
+    });
+    // 拖拽平移（仅放大后）
+    var drag = null;
+    var viewer = $('tuiObViewer');
+    viewer.addEventListener('pointerdown', function (e) {
+      if (obsSt.zoom <= 1 || e.target.closest('button')) return;
+      drag = { x: e.clientX, y: e.clientY, tx: obsSt.tx, ty: obsSt.ty };
+      viewer.classList.add('zoomed');
+      try { viewer.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    viewer.addEventListener('pointermove', function (e) {
+      if (!drag) return;
+      var max = 300 * (obsSt.zoom - 1) + 40;
+      obsSt.tx = Math.max(-max, Math.min(max, drag.tx + (e.clientX - drag.x)));
+      obsSt.ty = Math.max(-max, Math.min(max, drag.ty + (e.clientY - drag.y)));
+      applyObsZoom();
+    });
+    var end = function () { drag = null; viewer.classList.remove('zoomed'); };
+    viewer.addEventListener('pointerup', end); viewer.addEventListener('pointercancel', end);
+    return ov;
+  }
+  function openObserve(mode) {
+    var ov = ensureObserve();
+    obsSt.herb = curHerbName();
+    obsSt.mode = (mode === 'section' && !(OBS_SPEC[obsSt.herb] || {}).section) ? 'micro' : (mode || 'section');
+    obsSt.zoom = 1; obsSt.tx = 0; obsSt.ty = 0; obsSt.annotOn = true; obsSt.item = null;
+    ov.classList.add('open'); ov.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('tui-observe-open');
+    renderObserve();
+    updatePageState();
+  }
+  function closeObserve() {
+    closePicker(); closeGlyphPicker();
+    var ov = $('tuiObserve'); if (ov) { ov.classList.remove('open'); ov.setAttribute('aria-hidden', 'true'); }
+    document.body.classList.remove('tui-observe-open');
+    updatePageState();
+  }
+  function renderObserve() {
+    var herb = obsSt.herb, info = curHerbInfo();
+    var herbName = info ? info.name : herb;
+    $('tuiObCrumb').innerHTML = '当前标本 · <b>' + esc(herbName) + '</b>';
+    $('tuiObTabs').innerHTML = OBS_MODES.map(function (m) {
+      return '<button class="ob-tab' + (obsSt.mode === m[0] ? ' on' : '') + '" type="button" data-mode="' + m[0] + '">' + m[1] + '</button>';
+    }).join('');
+    $('tuiObTabs').querySelectorAll('.ob-tab').forEach(function (b) {
+      b.addEventListener('click', function () { obsSt.mode = b.dataset.mode; obsSt.zoom = 1; obsSt.tx = 0; obsSt.ty = 0; obsSt.item = null; renderObserve(); });
+    });
+    var items = obsItems();
+    if (obsSt.item == null || !items.some(function (x) { return x.id === obsSt.item; })) {
+      obsSt.item = items.length ? items[0].id : null;
+    }
+    renderObserveViewer(items);
+    renderObserveInfo(items);
+    renderObserveRail(items);
+    applyObsZoom();
+  }
+  function obsCurrentItem(items) { return items.filter(function (x) { return x.id === obsSt.item; })[0] || null; }
+  function renderObserveViewer(items) {
+    var wrap = $('tuiObStageWrap'); var cur = obsCurrentItem(items);
+    var viewer = $('tuiObViewer');
+    viewer.classList.toggle('annot-off', !obsSt.annotOn);
+    if (!cur) {
+      var modeLabel = (OBS_MODES.filter(function (m) { return m[0] === obsSt.mode; })[0] || [])[1];
+      var titleTxt = {'micro': '显微粉末 · 素材待补充', 'compare': '品种对比 · 素材待补充', 'section': '切面 · 素材待补充', 'parts': '部位 · 素材待补充'}[obsSt.mode];
+      var bodyTxt = obsSt.mode === 'micro'
+        ? '本项目尚未录入该药材的显微实拍（含倍率、染色与比例尺）。为避免误导，此处不生成或借用其它物种的显微图。'
+        : (obsSt.mode === 'compare' ? '该药材尚无经授权的品种对比实拍（需统一倍率、光照与背景）。此处不借用其它药材或品种的图片。' : (obsSt.mode === 'section' ? '该药材的切面实拍或结构示意图尚未制作；此处不作 AI 生成的切面替代鉴定图。' : '该药材的部位资料待补充。'));
+      wrap.innerHTML = '<div class="ob-empty"><div class="em-ic">' + (modeLabel || '料').slice(0, 1) + '</div><span class="ob-tag">MATERIAL PENDING · 素材待补充</span><h3>' + esc(titleTxt) + '</h3><p>' + esc(bodyTxt) + '</p></div>';
+      return;
+    }
+    if (cur.kind === 'schematic') {
+      var d = cur.data;
+      wrap.innerHTML = '<div class="ob-stage" id="tuiObStage">' + sectionSVG() +
+        d.annotations.map(function (a) {
+          return '<button class="ob-pin" type="button" data-no="' + a.no + '" style="left:' + a.x + '%;top:' + a.y + '%" aria-label="' + esc(a.name) + '">' + a.no + '</button>';
+        }).join('') +
+        d.annotations.map(function (a) {
+          return '<div class="ob-pin-label" data-lno="' + a.no + '" style="left:' + a.lx + '%;top:' + a.ly + '%">' + a.no + '　' + esc(a.name) + '</div>';
+        }).join('') + '</div>';
+      wrap.querySelectorAll('.ob-pin').forEach(function (pin) {
+        pin.addEventListener('click', function () { selectObsAnnotation(+pin.dataset.no); });
+        pin.addEventListener('pointerenter', function () { highlightObsAnnotation(+pin.dataset.no, false); });
+        pin.addEventListener('pointerleave', function () { highlightObsAnnotation(+pin.dataset.no, false, true); });
+      });
+      return;
+    }
+    if (cur.kind === 'part') {
+      var p = cur.data; var info = curHerbInfo();
+      wrap.innerHTML = '<div class="ob-stage" id="tuiObStage" style="width:min(72%, 470px);display:flex;align-items:center;justify-content:center">' +
+        '<div style="width:100%;aspect-ratio:1/1;border-radius:50%;border:1px solid rgba(216,184,120,.22);background:radial-gradient(ellipse 60% 60% at 50% 46%, rgba(216,184,120,.14), rgba(10,15,12,.2) 70%, transparent);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(14*var(--t-u));padding:calc(30*var(--t-u))">' +
+        '<div style="font-family:var(--t-serif);font-size:calc(64*var(--t-u));color:var(--t-gold);line-height:1;letter-spacing:.08em">' + esc(partSeal(p)) + '</div>' +
+        '<div style="font-size:calc(17*var(--t-u));color:var(--t-paper3);font-family:var(--t-serif);font-style:italic;text-align:center">' + esc(p.en || '') + '</div>' +
+        '<div style="margin-top:calc(6*var(--t-u));font-size:calc(15*var(--t-u));color:var(--t-paper2);padding:calc(6*var(--t-u)) calc(16*var(--t-u));border:1px solid var(--t-gold-soft);border-radius:999px">' + (p.medicinal ? '药用部位' : '非药用部位') + '</div></div></div>';
+      return;
+    }
+  }
+  function sectionSVG() {
+    // 教学示意图：木栓层 / 皮部 / 形成层环 / 放射状木质部与射线（非显微实拍）
+    var cx = 500, cy = 500, R = 392, i, a, r, path = '';
+    var pts = [];
+    for (i = 0; i < 72; i++) {
+      a = i / 72 * Math.PI * 2;
+      r = R * (1 + 0.022 * Math.sin(a * 3 + 1.2) + 0.012 * Math.sin(a * 7 + 0.4));
+      pts.push((cx + Math.cos(a) * r).toFixed(1) + ',' + (cy + Math.sin(a) * r).toFixed(1));
+    }
+    path = 'M' + pts.join(' L') + ' Z';
+    var s = '<svg viewBox="0 0 1000 1000" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="三七根横切面结构示意图">' +
+      '<defs>' +
+      '<radialGradient id="obG1" cx="50%" cy="48%" r="62%"><stop offset="0%" stop-color="#e3d3ac"/><stop offset="42%" stop-color="#d3bd8f"/><stop offset="74%" stop-color="#b79562"/><stop offset="94%" stop-color="#7d5e37"/><stop offset="100%" stop-color="#4d3820"/></radialGradient>' +
+      '<radialGradient id="obG2" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#c7ae7e"/><stop offset="62%" stop-color="#bda172"/><stop offset="100%" stop-color="#a88a5c"/></radialGradient>' +
+      '<radialGradient id="obG3" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#8f7347" stop-opacity=".55"/><stop offset="88%" stop-color="#8f7347" stop-opacity=".12"/><stop offset="100%" stop-color="#8f7347" stop-opacity="0"/></radialGradient>' +
+      '<clipPath id="obClip"><path d="' + path + '"/></clipPath>' +
+      '</defs>' +
+      '<ellipse cx="520" cy="530" rx="440" ry="430" fill="rgba(0,0,0,.35)"/>' +
+      '<path d="' + path + '" fill="url(#obG1)" stroke="#3d2c18" stroke-width="9"/>' +
+      '<g clip-path="url(#obClip)">' +
+        '<circle cx="500" cy="500" r="330" fill="url(#obG2)" opacity=".92"/>' +
+        '<circle cx="500" cy="500" r="240" fill="url(#obG3)"/>';
+    // 放射纹（射线 + 导管）
+    for (i = 0; i < 190; i++) {
+      a = i / 190 * Math.PI * 2 + 0.008 * Math.sin(i * 2.3);
+      var r0 = 46 + (i % 7) * 4, r1 = 300 + (i % 11) * 5;
+      var x0 = cx + Math.cos(a) * r0, y0 = cy + Math.sin(a) * r0;
+      var x1 = cx + Math.cos(a) * r1, y1 = cy + Math.sin(a) * r1;
+      s += '<line x1="' + x0.toFixed(1) + '" y1="' + y0.toFixed(1) + '" x2="' + x1.toFixed(1) + '" y2="' + y1.toFixed(1) + '" stroke="' + (i % 5 === 0 ? 'rgba(72,50,26,.5)' : 'rgba(110,82,46,.3)') + '" stroke-width="' + (i % 5 === 0 ? 2 : 1.1) + '"/>';
+    }
+    // 同心环：形成层环（波状）+ 皮部树脂道
+    s += '<circle cx="500" cy="500" r="332" fill="none" stroke="rgba(70,46,22,.55)" stroke-width="5" stroke-dasharray="1800 90"/>' +
+         '<circle cx="500" cy="500" r="322" fill="none" stroke="rgba(244,228,184,.22)" stroke-width="2"/>' +
+         '<circle cx="500" cy="500" r="300" fill="none" stroke="rgba(255,240,205,.16)" stroke-width="2"/>';
+    for (i = 0; i < 26; i++) {
+      a = i / 26 * Math.PI * 2 + 0.11;
+      var rr = 356 + 10 * Math.sin(i * 3.1);
+      var px = cx + Math.cos(a) * rr, py = cy + Math.sin(a) * rr;
+      s += '<circle cx="' + px.toFixed(1) + '" cy="' + py.toFixed(1) + '" r="' + (4.5 + (i % 3)) + '" fill="rgba(88,56,24,.6)" stroke="rgba(255,236,190,.25)" stroke-width="1.2"/>';
+    }
+    // 中心髓部
+    s += '<circle cx="500" cy="500" r="42" fill="rgba(120,90,50,.4)"/><circle cx="500" cy="500" r="20" fill="rgba(70,46,22,.4)"/>' +
+      '</g>' +
+      '<path d="' + path + '" fill="none" stroke="rgba(255,236,196,.18)" stroke-width="3"/>' +
+      '</svg>';
+    return s;
+  }
+  function renderObserveInfo(items) {
+    var box = $('tuiObInfo'); var cur = obsCurrentItem(items);
+    var info = curHerbInfo(); var herbName = info ? info.name : '';
+    var partList = partEntries(obsSt.herb);
+    var html = '<div class="oi-scroll" id="tuiObInfoScroll">';
+    if (!cur) {
+      var titles = { micro: '显微', compare: '品种对比', section: '切面', parts: '部位' };
+      html += '<div class="oi-block"><div class="oi-kicker">' + esc(herbName) + ' · ' + esc(titles[obsSt.mode] || '') + '</div><h2>素材待补充</h2>' +
+        '<p class="oi-desc">该栏目暂无经核实的实拍或结构素材。为保证科普严谨，页面不生成、不借用其它物种的图片，不以示意图冒充实拍鉴定图。</p>' +
+        '<p class="oi-note">素材建议：由馆方或合作单位提供统一倍率、光照与背景的实拍照片，长边 ≥ 3000 px；切面/显微请附比例尺、染色与倍率信息；标注坐标以百分比记录于数据文件。</p></div>';
+      html += '<div class="oi-block"><div class="oi-kicker">当前可查看</div><h2>药用部位与说明</h2>' +
+        partList.map(function (p) { return '<p class="oi-row" style="margin-top:10px"><b>' + (p.medicinal ? '药用' : '非药用') + '</b><span>' + esc(String(p.name).replace(/（.*?）/g, '')) + '<small>' + esc(p.en || '') + '</small></span></p>'; }).join('') +
+        '<p class="oi-note">可切换至「部位」Tab 查看各部位说明。</p></div>';
+    } else if (cur.kind === 'schematic') {
+      var d = cur.data;
+      html += '<div class="oi-block"><div class="oi-kicker">' + esc(herbName) + ' · 切面 · 结构示意图</div><h2>' + esc(d.title) + '</h2><div class="oi-sub">' + esc(d.sub) + '</div>' +
+        '<p class="oi-desc">' + esc(d.desc) + '</p><p class="oi-note">' + esc(d.source) + '</p></div>' +
+        '<div class="oi-block"><div class="oi-kicker">结构标注 · ANNOTATIONS</div><div class="oi-annot">' +
+        d.annotations.map(function (a) {
+          return '<button type="button" data-ano="' + a.no + '"><span class="no">' + a.no + '</span><span><b>' + esc(a.name) + '</b><small>' + esc(a.plain) + '</small></span></button>';
+        }).join('') + '</div><p class="oi-note">点击图上编号或此处条目，可双向高亮；放大后拖动可平移查看细节。</p></div>';
+      html += '<div class="oi-block"><div class="oi-kicker">读图提示</div><p class="oi-desc" style="font-size:calc(16*var(--t-u))">断面灰绿、黄绿或灰白色，质坚实，木部微呈放射状——「铜皮铁骨 · 菊花心」是三七的性状鉴别要点。图仅为教学示意，不替代实物鉴定。</p></div>';
+    } else if (cur.kind === 'part') {
+      var p = cur.data;
+      var idx = items.map(function (x) { return x.id; }).indexOf(cur.id);
+      if (idx < 0) idx = 0;
+      html += '<div class="oi-block"><div class="oi-kicker">' + esc(herbName) + ' · 部位 ' + (idx + 1) + ' / ' + partList.length + '</div><h2>' + esc(p.name) + '</h2><div class="oi-sub">' + esc(p.en || '') + '</div>' +
+        '<div style="margin-top:10px"><span class="tui-chip' + (p.medicinal ? '' : ' toxic') + '">' + (p.medicinal ? '药用部位' : '非药用部位') + '</span>' +
+        (p.medicinal ? '' : '<span style="margin-left:10px;font-size:calc(15*var(--t-u));color:#df9a8d">不作《中国药典》药用部位使用</span>') + '</div>' +
+        '<p class="oi-desc">' + esc(p.desc) + '</p></div>';
+      if (p.rows && p.rows.length) {
+        html += '<div class="oi-block"><div class="oi-kicker">部位信息 · PART INFO</div><div class="oi-rows">' + p.rows.map(function (r) {
+          return '<div class="oi-row"><b>' + esc(r[0]) + '</b><span>' + esc(r[2]) + (r[3] ? '<small>' + esc(r[3]) + '</small>' : '') + '</span></div>';
+        }).join('') + '</div></div>';
+      }
+      if (!p.medicinal) html += '<div class="oi-block" style="border-color:rgba(200,106,90,.3);background:rgba(200,106,90,.06)"><div class="oi-kicker" style="color:#e29a8d">注意</div><p class="oi-desc" style="font-size:calc(16*var(--t-u));color:#e6c9c2">该部位为非药用部位，不得套用根及根茎类药材的成分、剂量与功效，也不能替代药用部位使用。</p></div>';
+    }
+    html += '</div><div class="oi-actions">' +
+      '<button class="oi-btn" type="button" id="tuiObPrev">‹ 上一项</button>' +
+      (cur && cur.kind === 'part' && p_isMedicinal(cur) ? '<button class="oi-btn primary" type="button" id="tuiOb3D">在 3D 中查看</button>' : '') +
+      '<button class="oi-btn" type="button" id="tuiObNext">下一项 ›</button></div>';
+    box.innerHTML = html;
+    box.querySelectorAll('.oi-annot button').forEach(function (b) {
+      b.addEventListener('click', function () { selectObsAnnotation(+b.dataset.ano); });
+    });
+    var prev = $('tuiObPrev'), next = $('tuiObNext');
+    var step = function (dir) {
+      var its = obsItems(); if (!its.length) return;
+      var i = its.findIndex(function (x) { return x.id === obsSt.item; });
+      i = (i + dir + its.length) % its.length;
+      obsSt.item = its[i].id; obsSt.zoom = 1; obsSt.tx = 0; obsSt.ty = 0; renderObserve();
+    };
+    if (prev) prev.addEventListener('click', function () { step(-1); });
+    if (next) next.addEventListener('click', function () { step(1); });
+    var b3d = $('tuiOb3D');
+    if (b3d) b3d.addEventListener('click', function () {
+      closeObserve();
+      try { if (typeof selectMedPart === 'function') selectMedPart('root'); } catch (e) {}
+    });
+  }
+  function p_isMedicinal(cur) { return cur && cur.data && cur.data.medicinal; }
+  function partSeal(p) {
+    if (!p) return '药';
+    if (p.id === 'root') return '根';
+    if (p.id === 'flower') return /果/.test(p.name || '') ? '果' : '花';
+    if (p.id === 'leaf') return '叶';
+    if (p.id === 'stem') return '茎';
+    return String(p.name || '药').slice(0, 1);
+  }
+  function renderObserveRail(items) {
+    var rail = $('tuiObRail');
+    // 素材缩略轨：同一切面页给出各栏目入口
+    var tiles = [];
+    OBS_MODES.forEach(function (m) { tiles.push({ mode: m[0], label: m[1] }); });
+    var curModeLabel = (OBS_MODES.filter(function (m) { return m[0] === obsSt.mode; })[0] || [])[1];
+    var html = '<span class="rail-label">' + esc(curModeLabel) + '轨道</span>';
+    // 当前栏目内的素材
+    if (!items.length) {
+      html += '<div class="ob-tile on" style="cursor:default"><div class="tt"><span class="seal">料</span><div><b>素材待补充</b><small>MATERIAL PENDING</small></div></div><div class="td"><span class="badge">暂缺</span>待馆方提供核实素材</div></div>';
+    } else {
+      items.forEach(function (it) {
+        var seal = it.kind === 'schematic' ? '切' : String(it.title).slice(0, 1);
+        var sub = it.kind === 'schematic' ? '结构示意图' : (it.data.medicinal ? '药用部位' : '非药用部位');
+        var badge = it.kind === 'schematic' ? '示意' : (it.data.medicinal ? '药用' : '非药用');
+        html += '<button class="ob-tile' + (it.id === obsSt.item ? ' on' : '') + '" type="button" data-item="' + esc(it.id) + '"><div class="tt"><span class="seal">' + esc(seal) + '</span><div><b>' + esc(it.title) + '</b><small>' + esc(it.sub || '') + '</small></div></div>' +
+          '<div class="td"><span class="badge">' + badge + '</span>' + esc(sub) + '</div></button>';
+      });
+    }
+    // 其它栏目占位入口（让轨道始终可切换）
+    OBS_MODES.forEach(function (m) {
+      if (m[0] === obsSt.mode) return;
+      html += '<button class="ob-tile" type="button" data-gomode="' + m[0] + '"><div class="tt"><span class="seal">' + m[1].slice(0, 1) + '</span><div><b>' + m[1] + '</b><small>' + ({ micro: 'Microscopy', compare: 'Comparison', parts: 'Parts', section: 'Cross-section' }[m[0]]) + '</small></div></div><div class="td">切换查看 →</div></button>';
+    });
+    rail.innerHTML = html;
+    rail.querySelectorAll('[data-item]').forEach(function (b) {
+      b.addEventListener('click', function () { obsSt.item = b.dataset.item; obsSt.zoom = 1; obsSt.tx = 0; obsSt.ty = 0; renderObserve(); });
+    });
+    rail.querySelectorAll('[data-gomode]').forEach(function (b) {
+      b.addEventListener('click', function () { obsSt.mode = b.dataset.gomode; obsSt.zoom = 1; obsSt.tx = 0; obsSt.ty = 0; obsSt.item = null; renderObserve(); });
+    });
+  }
+  function applyObsZoom() {
+    var st = $('tuiObStage');
+    if (st) st.style.transform = 'translate(' + obsSt.tx.toFixed(1) + 'px,' + obsSt.ty.toFixed(1) + 'px) scale(' + obsSt.zoom.toFixed(2) + ')';
+    var zv = $('tuiObZVal'); if (zv) zv.textContent = Math.round(obsSt.zoom * 100) + '%';
+    var viewer = $('tuiObViewer'); if (viewer) viewer.classList.toggle('annot-off', !obsSt.annotOn);
+    var ab = $('tuiObAnnotBtn'); if (ab) { ab.style.color = obsSt.annotOn ? 'var(--t-gold)' : ''; ab.textContent = obsSt.annotOn ? '标注开' : '标注关'; }
+    var v = $('tuiObViewer'); if (v) v.classList.toggle('zoomed', obsSt.zoom > 1);
+  }
+  function highlightObsAnnotation(no, scroll, off) {
+    document.querySelectorAll('.ob-pin').forEach(function (p) { p.classList.toggle('on', !off && +p.dataset.no === no); });
+    document.querySelectorAll('.ob-pin-label').forEach(function (l) { l.style.opacity = (!off && +l.dataset.lno === no) ? '1' : ''; l.classList.toggle('on', !off && +l.dataset.lno === no); });
+    document.querySelectorAll('.oi-annot button').forEach(function (b) { b.classList.toggle('on', !off && +b.dataset.ano === no); });
+  }
+  function selectObsAnnotation(no) {
+    highlightObsAnnotation(no, true, false);
+    var b = document.querySelector('.oi-annot button[data-ano="' + no + '"]');
+    if (b && b.scrollIntoView) { try { b.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {} }
+  }
+
+  /* ============================================================ 9. 动态背景尘埃 */
+  function initDust() {
+    var cv = $('tuiDust'); if (!cv) return;
+    var ctx = cv.getContext('2d'); if (!ctx) return;
+    var W = 0, H = 0, dpr = 1, ps = [], raf = 0, last = 0, paused = false;
+    var reduce = false;
+    try { reduce = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
+    function count() { var herb = document.body.classList.contains('herb-mode'); return herb ? (LOWQ ? 30 : 70) : (LOWQ ? 40 : 90); }
+    function resize() {
+      dpr = Math.min(2, window.devicePixelRatio || 1);
+      W = window.innerWidth; H = window.innerHeight;
+      cv.width = Math.max(1, Math.round(W * dpr)); cv.height = Math.max(1, Math.round(H * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      sync();
+    }
+    function sync() {
+      var n = count();
+      while (ps.length < n) ps.push(spawn());
+      if (ps.length > n) ps.length = n;
+    }
+    function spawn() {
+      return { x: Math.random() * (W || 1920), y: Math.random() * (H || 1080), r: 0.8 + Math.random() * 2.2, vy: 6 + Math.random() * 16, sw: 6 + Math.random() * 22, ph: Math.random() * 6.28, a: 0.14 + Math.random() * 0.5, tw: 0.6 + Math.random() * 1.8 };
+    }
+    function frame(now) {
+      raf = requestAnimationFrame(frame);
+      if (!last) last = now;
+      var dt = Math.min(0.05, (now - last) / 1000); last = now;
+      if (document.hidden || paused || reduce) return;
+      var herb = document.body.classList.contains('herb-mode');
+      var focus = document.body.dataset.state === 'focus';
+      ctx.clearRect(0, 0, W, H);
+      for (var i = 0; i < ps.length; i++) {
+        var p = ps[i];
+        p.y -= p.vy * dt; p.x += Math.sin(now / 1000 * 0.4 + p.ph) * p.sw * dt;
+        if (p.y < -10) { p.y = H + 10; p.x = Math.random() * W; }
+        if (p.x < -20) p.x = W + 20; else if (p.x > W + 20) p.x = -20;
+        var a = p.a * (focus ? 0.3 : 1) * (0.65 + 0.35 * Math.sin(now / 1000 * p.tw + p.ph));
+        var col = herb ? '228,196,140' : '216,184,120';
+        ctx.beginPath();
+        ctx.fillStyle = 'rgba(' + col + ',' + a.toFixed(3) + ')';
+        ctx.arc(p.x, p.y, p.r, 0, 6.2832);
+        ctx.fill();
+      }
+    }
+    window.addEventListener('resize', resize);
+    document.addEventListener('visibilitychange', function () { last = 0; });
+    resize();
+    if (!reduce) raf = requestAnimationFrame(frame);
+    else { sync(); }
+    window.__tuiDust = function (v) { paused = !v; };
+    window.__tuiDustState = function () { return { count: ps.length, paused: paused, reduce: reduce, raf: raf }; };
+  }
+
+  /* ============================================================ 10. 待机复位（kiosk） */
+  var IDLE_MS = 60000, CD_SECS = 10;
+  var idleState = { last: performance.now(), countdown: 0, cdEnd: 0, timer: 0, on: false };
+  function ensureIdleUi() {
+    var el = $('tuiIdle'); if (el) return el;
+    el = document.createElement('div'); el.id = 'tuiIdle'; el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-label', '即将返回待机首页');
+    el.innerHTML = '<div class="idle-card"><div class="idle-num" id="tuiIdleNum">10</div>' +
+      '<div class="idle-txt"><b>即将返回待机首页</b><small>继续触摸屏幕即可取消 · Touch to stay</small></div>' +
+      '<button class="idle-btn" id="tuiIdleStay" type="button">继续浏览</button></div>';
+    document.body.appendChild(el);
+    $('tuiIdleStay').addEventListener('click', function () { resetIdle(); });
+    return el;
+  }
+  function idlePlaying() {
+    try {
+      if (typeof PROCESS3D !== 'undefined' && PROCESS3D.active) return true;
+      if (document.body.classList.contains('process3d-active')) return true;
+    } catch (e) {}
+    return false;
+  }
+  function startCountdown() {
+    idleState.countdown = CD_SECS;
+    idleState.cdEnd = performance.now() + CD_SECS * 1000;
+    var el = ensureIdleUi(); el.classList.add('open');
+    $('tuiIdleNum').textContent = String(CD_SECS);
+  }
+  function hideCountdown() { var el = $('tuiIdle'); if (el) el.classList.remove('open'); idleState.countdown = 0; }
+  function resetIdle() {
+    idleState.last = performance.now();
+    if (idleState.countdown > 0) hideCountdown();
+  }
+  function tickIdle() {
+    if (!KIOSK || !idleState.on) return;
+    var now = performance.now();
+    if (idlePlaying()) { idleState.last = now; if (idleState.countdown > 0) hideCountdown(); return; }
+    if (idleState.countdown > 0) {
+      var rem = Math.max(0, (idleState.cdEnd - now) / 1000);
+      idleState.countdown = rem;
+      var el = $('tuiIdleNum'); if (el) el.textContent = String(Math.max(0, Math.ceil(rem)));
+      if (rem <= 0) {
+        idleState.on = false; hideCountdown();
+        document.body.dataset.state = 'reset';
+        var home = (location.protocol === 'file:' ? 'index.html' : (location.pathname.replace(/[^/]*$/, '') || '/')) + '?attract=1&kiosk=1';
+        setTimeout(function () { try { location.href = home; } catch (e) {} }, 600);
+      }
+      return;
+    }
+    if (now - idleState.last >= IDLE_MS) { startCountdown(); }
+  }
+  function initIdle() {
+    if (!KIOSK) return;
+    idleState.on = true;
+    var evs = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'mousedown', 'mousemove'];
+    evs.forEach(function (ev) { document.addEventListener(ev, resetIdle, { capture: true, passive: true }); });
+    idleState.timer = setInterval(tickIdle, 250);
+    window.__tuiIdle = { state: idleState, reset: resetIdle, testStart: function () { if (KIOSK) startCountdown(); }, force: function () { if (KIOSK) idleState.last = performance.now() - IDLE_MS; } };
+  }
+
+  /* ============================================================ 11. 接入 / 包装 */
+  var origRenderHerbCard = null, origRenderHerbLiterature = null, origShowLabel = null;
+  function installWrappers() {
+    if (window.__tuiWrapped) return; window.__tuiWrapped = true;
+    origRenderHerbCard = window.renderHerbCard;
+    origRenderHerbLiterature = window.renderHerbLiterature;
+    origShowLabel = window.showLabel;
+    window.renderHerbCard = function () {
+      try {
+        if (typeof LIBRARY_STATE !== 'undefined' && LIBRARY_STATE.on) return origRenderHerbCard.apply(this, arguments);
+        if (document.body.classList.contains('herb-mode') || !document.body.classList.contains('tui')) return origRenderHerbCard.apply(this, arguments);
+      } catch (e) {}
+      return tuiRenderHerbCard();
+    };
+    window.renderHerbLiterature = function () {
+      try {
+        if (typeof LIBRARY_STATE !== 'undefined' && LIBRARY_STATE.on) return origRenderHerbLiterature.apply(this, arguments);
+        if (document.body.classList.contains('herb-mode') || !document.body.classList.contains('tui')) return origRenderHerbLiterature.apply(this, arguments);
+      } catch (e) {}
+      return tuiRenderEvidence();
+    };
+    if (typeof origShowLabel === 'function') {
+      window.showLabel = function () {
+        var r = origShowLabel.apply(this, arguments);
+        try { if (!document.body.classList.contains('herb-mode')) tuiRenderOracle(); } catch (e) {}
+        return r;
+      };
+    }
+    var wrapAfter = function (name, after) {
+      var orig = window[name]; if (typeof orig !== 'function') return;
+      window[name] = function () {
+        var r = orig.apply(this, arguments);
+        try { after.apply(this, arguments); } catch (e) { console.warn('[tui] after ' + name, e); }
+        return r;
+      };
+    };
+    wrapAfter('activateHerb', function () {
+      syncMode();
+      if (document.body.classList.contains('herb-mode')) return;   // 中药厅：原版界面，不再重绘新面板
+      tuiRenderHerbCard(); tuiRenderEvidence(); updateCrumb(); updateDock(); updateHerbTop();
+      // 左栏主按钮/警示区已重建，滚动条归零
+      var rows = document.querySelector('#herbCard .tui-rows'); if (rows) rows.scrollTop = 0;
+    });
+    wrapAfter('setSection', function () {
+      syncMode();
+      if (!document.body.classList.contains('herb-mode')) { tuiRenderOracle(); updateCrumb(); updateDock(); }
+    });
+    wrapAfter('sampleGlyph3D', function () { if (!document.body.classList.contains('herb-mode')) tuiRenderOracle(); });
+    wrapAfter('toggleCamera', function () { setTimeout(syncCam, 30); });
+    wrapAfter('setHerb', function (name) {
+      if (document.body.classList.contains('herb-mode')) return;   // 中药厅：原 setHerb → activateHerb 已由原脚本刷新
+      syncMode(); updateDock();
+      tabState.herb = '古籍';
+      tuiRenderHerbCard(); tuiRenderEvidence(); updateCrumb(); updateDock();
+    });
+  }
+  function syncMode() {
+    var herbMode = document.body.classList.contains('herb-mode');
+    // 新版 UI 层仅服务甲骨厅；中药厅保留/恢复原版界面（body 上不加 tui → 新组件样式与脚本全部让位）
+    document.body.classList.toggle('tui', !herbMode);
+    document.body.dataset.hall = herbMode ? 'herb' : 'oracle';
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', herbMode ? '#04060a' : '#14100c');
+    if (herbMode) { document.title = '溯源本草'; api.closeOracleOverlays(); }
+    else { document.title = '智解甲骨'; api.closeHerbOverlays(); }
+    var g = (typeof curGlyph3D !== 'undefined' && curGlyph3D) || null;
+    document.body.dataset.glyph = g && g.ch ? g.ch : '';
+    if (!herbMode) { var d = $('tuiDockPicker'); if (d) d.setAttribute('aria-label', '选择甲骨字形'); }
+    updateCrumb(); updateDock(); updatePageState();
+  }
+
+  /* ============================================================ 12. 对外 API 与初始化 */
+  var api = {
+    openPicker: openPicker, closePicker: closePicker, openObserve: openObserve, closeObserve: closeObserve,
+    openGlyphPicker: openGlyphPicker, closeGlyphPicker: closeGlyphPicker,
+    renderOracle: function () { try { tuiRenderOracle(); } catch (e) {} },
+    renderHerb: function () { try { tuiRenderHerbCard(); tuiRenderEvidence(); updateCrumb(); updateDock(); } catch (e) {} },
+    setTab: function (t) { tabState.herb = t; tuiRenderEvidence(); },
+    closeOracleOverlays: function () {
+      if (document.body.classList.contains('herb-mode')) return;
+    },
+    closeHerbOverlays: function () {
+      var ov = $('tuiPickerModal'); if (ov) ov.classList.remove('open');
+    },
+    state: function () {
+      return {
+        hall: document.body.dataset.hall, state: document.body.dataset.state, herb: curHerbName(),
+        pickerOpen: !!document.querySelector('.tui-overlay.open'),
+        observeOpen: !!($('tuiObserve') && $('tuiObserve').classList.contains('open')),
+        kiosk: KIOSK, lowq: LOWQ, tab: tabState.herb
+      };
+    }
+  };
+  window.TUI = api;
+
+  function boot() {
+    if (!document.body) return false;
+    if (!(typeof HERB_INFO !== 'undefined' && typeof activateHerb === 'function')) return false;
+    if (document.body.classList.contains('tui')) return true;
+    // 初始：中药厅不启用新版 UI 层；甲骨厅启用（后续 syncMode 会随板块切换）
+    document.body.classList.toggle('tui', !document.body.classList.contains('herb-mode'));
+    if (KIOSK) document.body.classList.add('kiosk');
+    if (document.body.classList.contains('part-open')) document.body.classList.remove('tui-observe-open');
+    buildTopbar();
+    buildDock();
+    buildOraclePanels();
+    // 本草厅恢复原版底栏后，原「药材 ▾」按钮改为打开新版药材选择弹层（原 #herbPop 保持隐藏）
+    var origHerbBtn = $('btnHerbs');
+    if (origHerbBtn) origHerbBtn.addEventListener('click', function (e) {
+      if (!document.body.classList.contains('tui')) return;   // 原版面：交给原「药材 ▾」下拉逻辑
+      e.preventDefault(); e.stopImmediatePropagation();
+      openPicker();
+    }, true);
+    // 原左下「‹ 展厅」返回：先处理新层（观察页 / 弹层 / kiosk 参数），其余交给原返回逻辑
+    var origBack = $('btnBack');
+    if (origBack) origBack.addEventListener('click', function (e) {
+      var ob = $('tuiObserve');
+      if (ob && ob.classList.contains('open')) { e.preventDefault(); e.stopImmediatePropagation(); closeObserve(); return; }
+      var ov = document.querySelector('.tui-overlay.open');
+      if (ov) { e.preventDefault(); e.stopImmediatePropagation(); ov.classList.remove('open'); ov.setAttribute('aria-hidden', 'true'); updatePageState(); return; }
+      if (KIOSK) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        var home = (location.protocol === 'file:' ? 'index.html' : (location.pathname.replace(/[^/]*$/, '') || '/'));
+        try { location.replace(home + (home.indexOf('?') >= 0 ? '&' : '?') + 'kiosk=1'); } catch (err) { location.href = home; }
+      }
+    }, true);
+    installWrappers();
+    syncMode();
+    tuiRenderHerbCard(); tuiRenderEvidence(); tuiRenderOracle(); updateCrumb(); updateDock();
+    initDust();
+    initIdle();
+    if (KIOSK) {
+      document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    }
+    // 全局键盘：Esc 关闭弹层 / 观察页
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return;
+      var open = document.querySelector('.tui-overlay.open');
+      if (open) { open.classList.remove('open'); open.setAttribute('aria-hidden', 'true'); updatePageState(); return; }
+      if ($('tuiObserve') && $('tuiObserve').classList.contains('open')) closeObserve();
+    });
+    // 旧的分类弹层等打开时 -> 让背景进入聚焦态
+    var mo = new MutationObserver(function () {
+      updatePageState();
+      var t = document.body.classList.contains('herb-mode');
+      document.body.dataset.hall = t ? 'herb' : 'oracle';
+    });
+    mo.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-state'] });
+    updatePageState();
+    return true;
+  }
+
+  // 脚本在 body 末尾同步执行：若主脚本已就绪则立即接管，否则轮询等待（最多 ~12s）
+  var tries = 0;
+  (function wait() {
+    if (boot()) return;
+    if (++tries > 600) { console.warn('[tui] boot timeout'); return; }
+    setTimeout(wait, 20);
+  })();
+
+  // 诊断信息（自测用）
+  window.addEventListener('load', function () { setTimeout(function () { try { api.renderHerb(); api.renderOracle(); } catch (e) {} }, 1200); });
+})();
