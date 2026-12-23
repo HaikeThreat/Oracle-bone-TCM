@@ -55,6 +55,9 @@ LIB_FILES=(
   struct_orig_imperatorin.png
   structure_data.js
   structure_points_v2.js
+  # 甲骨厅新版 UI 层（gesture3d.html 引入；中药厅不启用）
+  touch-ui.css
+  touch-ui.js
 )
 
 [ "$(id -u)" -eq 0 ] || { echo "请用 root 或 sudo 执行" >&2; exit 1; }

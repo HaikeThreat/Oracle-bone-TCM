@@ -59,6 +59,9 @@ LIB_FILES = [
     "struct_orig_imperatorin.png",
     "structure_data.js",
     "structure_points_v2.js",
+    # 甲骨厅新版 UI 层（gesture3d.html 引入；中药厅不启用）
+    "touch-ui.css",
+    "touch-ui.js",
 ]
 
 missing = [f for f in ROOT_FILES if not os.path.isfile(os.path.join(base, f))]
