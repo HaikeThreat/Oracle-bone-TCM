@@ -23,6 +23,8 @@ out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(base, "dist")
 
 # 站点根文件
 ROOT_FILES = ["index.html", "gesture3d.html",
+              # 甲骨厅字形流变数据（金文/篆书/隶书，约 5.7MB；放根目录以启用 nginx 的 gzip）
+              "glyph_evolution.js",
               "favicon.ico",
               "favicon-20261201.ico", "favicon-20261201.png",
               "apple-touch-icon-20261201.png",

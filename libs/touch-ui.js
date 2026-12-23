@@ -457,14 +457,14 @@
     try { all = (typeof ORACLE_GLYPHS !== 'undefined' && ORACLE_GLYPHS) || []; } catch (e) {}
     var cur = (typeof curGlyph3D !== 'undefined' && curGlyph3D) || null;
     var qq = String(q || '').trim().toLowerCase();
+    var pool = all.filter(function (g) { return !g.hidden; });
     var list;
     if (!qq) {
-      list = all.filter(function (g) { return g.curated; });
-      if (!list.length) list = all.slice(0, 48);
+      list = pool;   // 默认列出完整字库（与旧版字形面板一致），不再只显示精选字
     } else {
-      list = all.filter(function (g) {
+      list = pool.filter(function (g) {
         return (g.ch && String(g.ch).toLowerCase().indexOf(qq) >= 0) || (g.py && g.py.indexOf(qq) >= 0) || (g.intro && g.intro.indexOf(qq) >= 0) || (g.tag && g.tag.indexOf(qq) >= 0);
-      }).slice(0, 60);
+      });
     }
     if (!list.length) { grid.innerHTML = '<div class="tui-empty" style="grid-column:1/-1">未找到匹配的字形。请尝试其它关键词，或使用主页「任意字」搜索。</div>'; return; }
     grid.innerHTML = list.map(function (g) {
@@ -487,6 +487,47 @@
   }
   function glyphCharOf(g) {
     try { return g && g.code ? String.fromCodePoint(parseInt(g.code.slice(1), 16)) : (g ? g.ch : ''); } catch (e) { return g ? g.ch : ''; }
+  }
+
+  /* ---------------------------------------------------- 字形流变数据（按需加载）
+     glyph_evolution.js（站点根目录，nginx 对其启用 gzip）由 build_evolution.py 生成：
+     金文 / 篆书 / 隶书 各取一个代表字形（汉典为主、甲骨文AI协同平台补缺）。只在甲骨厅加载。 */
+  var evoState = 0;
+  function ensureEvolution() {
+    if (window.GLYPH_EVOLUTION) return;
+    if (evoState === 1) return;
+    evoState = 1;
+    var s = document.createElement('script');
+    s.src = 'glyph_evolution.js?v=1';
+    s.async = true;
+    s.onload = function () {
+      evoState = 2;
+      try {
+        if (document.body.classList.contains('tui') && !document.body.classList.contains('herb-mode')) tuiRenderOracle();
+      } catch (e) {}
+    };
+    s.onerror = function () { evoState = 0; console.warn('[tui] 字形流变数据加载失败'); };
+    (document.head || document.body).appendChild(s);
+  }
+  function evoData(ch) {
+    var all = window.GLYPH_EVOLUTION || null;
+    return (all && ch && all[ch]) || null;
+  }
+  function evoNodeHtml(ch, key, label) {
+    var ev = evoData(ch) && evoData(ch)[key];
+    if (!ev || !ev.p || !ev.p.length) return '';
+    var paths = ev.p.map(function (d) { return '<path d="' + esc(d) + '"/>'; }).join('');
+    return '<div class="node"><div class="g evo"><svg viewBox="' + esc(ev.v || '0 0 400 400') + '" aria-hidden="true" focusable="false">' + paths + '</svg></div><div class="l">' + esc(label) + '</div></div>';
+  }
+  function evoAxisHtml(g, rec) {
+    var ch = g && g.ch ? g.ch : '';
+    var html = '';
+    if (rec) html += '<div class="node cur"><div class="g">' + esc(glyphCharOf(g)) + '</div><div class="l">甲骨</div></div>';
+    html += evoNodeHtml(ch, 'jinwen', '金文');
+    html += evoNodeHtml(ch, 'zhuanshu', '篆书');
+    html += evoNodeHtml(ch, 'lishu', '隶书');
+    html += '<div class="node"><div class="g regular">' + esc(ch) + '</div><div class="l">楷书</div></div>';
+    return '<div class="tui-evo">' + html + '</div>';
   }
   function closeGlyphPicker() {
     var ov = $('tuiGlyphModal'); if (ov) { ov.classList.remove('open'); ov.setAttribute('aria-hidden', 'true'); }
@@ -530,7 +571,7 @@
         '<button class="tui-cta" id="tuiReplayGlyph" type="button"><span>重新聚形</span><span class="arrow">↻</span></button>' +
         '<div class="tui-book"><h3>演示说明<small>About</small></h3>' +
         '<p class="tui-src">当前为现有「粒子聚形」动画：由散开的星尘汇聚为字形，再随气体散开。项目尚未录入象形／形声／假借的分镜脚本，此处不冒充文字学定论。</p></div>' +
-        '<div class="tui-notice calm"><b>学术口径：</b>小篆、隶书、楷书仅作后世演变节点，不能倒推为商代甲骨字形。</div>';
+        '<div class="tui-notice calm"><b>学术口径：</b>金文、篆书、隶书等后世字形仅作演变节点，不能倒推为商代甲骨字形。</div>';
     }
     if (tab === '药字') {
       if (isText) return '<div class="tui-empty">该字为楷体示意，未见可靠甲骨著录，不作药字关联与字形溯源。</div>';
@@ -550,12 +591,20 @@
       return html;
     }
     if (tab === '考证') {
+      var ev = evoData(g.ch);
+      var evLabels = [];
+      if (ev && ev.jinwen) evLabels.push('金文');
+      if (ev && ev.zhuanshu) evLabels.push('篆书');
+      if (ev && ev.lishu) evLabels.push('隶书');
+      var evoText = evLabels.length
+        ? evLabels.join('、') + '字形（字形流变资料）仅作演变节点，不能倒推为商代甲骨字形'
+        : (isText ? '楷体示意字，暂无后世书体流变资料' : '本字暂无金文、篆书、隶书流变字形');
       var rows = [
         ['字形编码', 'Unicode 码位', g.code || '—'],
         ['字形来源', 'Source', '项目内置甲骨文字形库（ORACLE_GLYPHS_INLINE）'],
         ['释读标签', 'Tag', g.tag || '—'],
         ['断代 / 著录', 'Period / Catalog', '未录入（待据权威著录核校）'],
-        ['后世演变', 'Evolution', '金文、小篆、隶书字形未录入，不作甲骨字形展示']
+        ['后世演变', 'Evolution', evoText]
       ];
       return '<div class="tui-book"><h3>考证信息<small>Verification</small></h3><div class="tui-src" style="line-height:1.9">' +
         rows.map(function (r) { return '<b style="color:#d8b878;font-weight:400">' + r[0] + '</b>　' + esc(r[2]); }).join('<br>') + '</div></div>' +
@@ -577,7 +626,7 @@
     var rec = !isText && g.code;
     var notices = isText
       ? '<div class="tui-notice"><b>未见可靠甲骨著录：</b>当前显示的是楷体字形，不能作为商代甲骨字形使用。</div>'
-      : '<div class="tui-notice calm"><b>学术口径：</b>未录入的字不作甲骨展示；小篆、隶书等后世字形只作演变节点，不能倒推为商代字形。</div>';
+      : '<div class="tui-notice calm"><b>学术口径：</b>未录入的字不作甲骨展示；金文、篆书、隶书等后世字形只作演变节点，不能倒推为商代甲骨字形。</div>';
     left.innerHTML =
       '<div class="tui-eyebrow"><span class="cn">字形档案</span><span class="en">GLYPH PROFILE</span></div>' +
       '<h1 class="tui-h1">' + esc(g.ch) + '</h1>' +
@@ -588,13 +637,7 @@
         (g.code ? '字库码位 <code>' + esc(g.code) + '</code><br>' : '') +
         '字形取自项目字库<br>断代与著录待核校</div></div>' +
       '<div class="tui-divider"></div>' +
-      '<div class="tui-evo">' +
-        (rec ? '<div class="node cur"><div class="g">' + esc(glyphCharOf(g)) + '</div><div class="l">甲骨</div></div>' : '<div class="node cur"><div class="g none">未收录</div><div class="l">甲骨</div></div>') +
-        '<div class="node"><div class="g none">未收录</div><div class="l">金文</div></div>' +
-        '<div class="node"><div class="g none">未收录</div><div class="l">小篆</div></div>' +
-        '<div class="node"><div class="g none">未收录</div><div class="l">隶书</div></div>' +
-        '<div class="node"><div class="g regular">' + esc(g.ch) + '</div><div class="l">楷书</div></div>' +
-      '</div>' +
+      evoAxisHtml(g, rec) +
       '<div class="tui-divider"></div>' +
       '<div class="tui-rows oracle-rows"><div class="tui-row"><div class="k">释形</div><div class="v">' + esc(g.intro || '本字库未附该字的详细释义。') + '</div></div></div>' +
       notices;
@@ -1169,7 +1212,7 @@
     else { document.title = '智解甲骨'; api.closeHerbOverlays(); }
     var g = (typeof curGlyph3D !== 'undefined' && curGlyph3D) || null;
     document.body.dataset.glyph = g && g.ch ? g.ch : '';
-    if (!herbMode) { var d = $('tuiDockPicker'); if (d) d.setAttribute('aria-label', '选择甲骨字形'); }
+    if (!herbMode) { ensureEvolution(); var d = $('tuiDockPicker'); if (d) d.setAttribute('aria-label', '选择甲骨字形'); }
     updateCrumb(); updateDock(); updatePageState();
   }
 
@@ -1205,8 +1248,8 @@
     document.body.classList.toggle('tui', !document.body.classList.contains('herb-mode'));
     if (KIOSK) document.body.classList.add('kiosk');
     if (document.body.classList.contains('part-open')) document.body.classList.remove('tui-observe-open');
-    buildTopbar();
-    buildDock();
+    // 甲骨厅沿用原版展厅外框（顶栏状态胶囊 / fps、中央标题、底部椭圆控制栏）：
+    // 不再生成新版顶部操作栏与底部 dock（原重复的「手势控制 / 全屏 / 字形」入口已去掉）。
     buildOraclePanels();
     // 本草厅恢复原版底栏后，原「药材 ▾」按钮改为打开新版药材选择弹层（原 #herbPop 保持隐藏）
     var origHerbBtn = $('btnHerbs');

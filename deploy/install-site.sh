@@ -84,6 +84,10 @@ install -m 644 "$REPO/gesture3d.html" "$SITE_ROOT/gesture3d.html"
 # 不再由脚本生成跳转页，避免线上首页与仓库版本不一致。
 install -m 644 "$REPO/index.html" "$SITE_ROOT/index.html"
 
+# 甲骨厅字形流变数据（金文/篆书/隶书）：放站点根而非 libs/，
+# 以便沿用 nginx server 级 gzip（libs/ 为压缩资源显式关闭了 gzip）。
+install -m 644 "$REPO/glyph_evolution.js" "$SITE_ROOT/glyph_evolution.js"
+
 for f in "${LIB_FILES[@]}"; do
   src="$REPO/libs/$f"
   [ -f "$src" ] || { echo "缺少 $src" >&2; exit 1; }

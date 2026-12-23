@@ -160,12 +160,10 @@ body.tui[data-state="reset"] #tuiBg .bg-l2 { transition: opacity .6s ease, filte
   #tuiBg .bg-l3, #tuiBg .bg-l3::before, #tuiBg .bg-l3::after { transform: none; }
 }
 
-/* 隐藏旧版常驻 UI：仅甲骨厅使用新顶栏/新 dock，这些旧件只在甲骨厅隐藏；
-   本草厅恢复原展厅外框（原底栏、原中央标题、原热点、原「展厅」返回，见文末 §12） */
-body.tui:not(.herb-mode) #topbar,
-body.tui:not(.herb-mode) #label,
-body.tui:not(.herb-mode) #bar,
-body.tui:not(.herb-mode) #btnBack,
+/* 仅隐藏中药厅专用浮层；甲骨厅与本草厅都保留原展厅外框：
+   原顶栏（左上状态胶囊 + 右上 fps/particles）、原中央标题、原底部椭圆控制栏
+   （手势控制 / 全屏 / 字形 / 色板 / 取色，原尺寸）、原热点标注。
+   新版左右讲解栏叠放在中间留白区域，不遮挡原外框。 */
 body.tui #medPart,
 body.tui #medDot,
 body.tui #medUse,
@@ -344,6 +342,8 @@ body.tui #tuiOracleLeft, body.tui #tuiOracleRight { position: fixed; z-index: 12
   font-family: OracleGlyphFont, var(--t-serif);
 }
 .tui-evo .node .g.regular { font-family: var(--t-serif); }
+.tui-evo .node .g.evo svg { width: calc(50 * var(--t-u)); height: calc(50 * var(--t-u)); display: block; overflow: visible; }
+.tui-evo .node .g.evo svg path { fill: currentColor; }
 .tui-evo .node .g.none { color: var(--t-paper3); opacity: .42; font-size: calc(15 * var(--t-u)); font-family: var(--t-sans); letter-spacing: .02em; }
 .tui-evo .node .l { font-size: calc(14 * var(--t-u)); color: var(--t-paper3); margin-top: calc(4 * var(--t-u)); letter-spacing: .06em; white-space: nowrap; }
 .tui-evo .node.cur .l { color: var(--t-gold); }
@@ -814,9 +814,9 @@ body.tui #partModal .pm-close:hover { color: var(--t-gold); }
 }
 
 /* ============================ 12. 本草厅：展厅外观还原为原版 ============================ */
-/* 用户要求：仅中药部分恢复原来的背景、展厅外框（底栏 / 展厅返回 / 中央标题 / 热点）。
+/* 中药厅恢复原来的背景、展厅外框（底栏 / 展厅返回 / 中央标题 / 热点）。
    新的左右讲解栏、药材弹层、细节观察页属于「其他版面」，继续保留。
-   甲骨厅不受本节影响，仍使用新版顶栏、dock、背景层。 */
+   甲骨厅同样保留原展厅外框（见文件开头），仅使用新版左右讲解栏与背景层。 */
 body.tui.herb-mode { background: #04060a; }
 body.tui.herb-mode #tuiBg { display: none !important; }
 body.tui.herb-mode #tuiTopbar,
