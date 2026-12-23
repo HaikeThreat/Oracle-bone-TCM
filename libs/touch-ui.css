@@ -286,7 +286,7 @@ body.tui #tuiOracleLeft, body.tui #tuiOracleRight { position: fixed; z-index: 12
 .tui-origin { font-size: calc(20 * var(--t-u)); line-height: 1.5; color: var(--t-paper2); flex: none; }
 .tui-origin .en { display: block; font-size: calc(14 * var(--t-u)); color: var(--t-paper3); margin-top: calc(3 * var(--t-u)); font-family: var(--t-serif); font-style: italic; }
 .tui-divider { height: 1px; background: var(--t-line); margin: calc(18 * var(--t-u)) 0; flex: none; }
-.tui-rows { display: flex; flex-direction: column; gap: calc(13 * var(--t-u)); flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: calc(2 * var(--t-u)); scrollbar-width: none; }
+.tui-rows { display: flex; flex-direction: column; gap: calc(13 * var(--t-u)); flex: 0 1 auto; min-height: 0; overflow-y: auto; padding-right: calc(2 * var(--t-u)); scrollbar-width: none; }
 .tui-rows::-webkit-scrollbar { width: 0; height: 0; }
 .tui-row { display: grid; grid-template-columns: calc(66 * var(--t-u)) 1fr; column-gap: calc(14 * var(--t-u)); }
 .tui-row .k { font-size: calc(19 * var(--t-u)); color: var(--t-gold); letter-spacing: .1em; padding-top: calc(3 * var(--t-u)); font-family: var(--t-sans); }
@@ -376,7 +376,7 @@ body.tui #tuiOracleLeft, body.tui #tuiOracleRight { position: fixed; z-index: 12
   height: calc(3 * var(--t-u)); border-radius: 2px; background: var(--t-gold);
 }
 .tui-scroll {
-  flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column;
+  flex: 0 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column;
   gap: calc(14 * var(--t-u)); padding-right: calc(4 * var(--t-u));
   scrollbar-width: thin; scrollbar-color: rgba(216,184,120,.32) transparent;
   overscroll-behavior: contain;
@@ -492,11 +492,14 @@ body.tui #tuiOracleLeft, body.tui #tuiOracleRight { position: fixed; z-index: 12
 .tui-dock-btn svg { width: 15px; height: 15px; flex: none; }
 .tui-dock-btn .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--t-gold); display: inline-block; }
 
-/* 甲骨厅左右栏与新顶栏/底栏贴齐：在 1280/1920 下都只留约 14–20px 间距 */
+/* 甲骨厅左右栏：顶边与新顶栏贴齐，高度按内容自适应（不再固定拉到底留白）；
+   内容过长时以 max-height 封顶，由内部 .tui-rows / .tui-scroll 滚动 */
 body.tui:not(.herb-mode) #tuiOracleLeft,
 body.tui:not(.herb-mode) #tuiOracleRight {
   top: min(calc(112 * var(--t-u)), 60px);
-  bottom: min(calc(142 * var(--t-u)), 90px);
+  bottom: auto;
+  height: auto;
+  max-height: calc(100vh - 150px);
 }
 
 /* 进入部位特写 / 二级页时收起 dock 与顶栏 */
