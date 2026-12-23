@@ -293,6 +293,10 @@ body.tui #tuiOracleLeft, body.tui #tuiOracleRight { position: fixed; z-index: 12
 .tui-row .v { font-size: calc(22 * var(--t-u)); line-height: 1.42; color: var(--t-paper); font-family: var(--t-sans); }
 .tui-row .v small { display: block; font-size: calc(14 * var(--t-u)); color: var(--t-paper3); margin-top: calc(2 * var(--t-u)); line-height: 1.38; letter-spacing: .01em; }
 
+/* 右栏（释形卡内的竖金线 .tui-quote 与说明卡 .tui-notice 的左边框）竖直对齐：
+   .tui-book 有 1px 边框 + 20u 内边距，说明卡左缩进同量即可对齐 */
+.tui-right .tui-notice { margin-left: calc(20 * var(--t-u) + 1px); }
+
 .tui-notice {
   flex: none; margin-top: calc(14 * var(--t-u));
   border-left: calc(3 * var(--t-u)) solid var(--t-cinnabar); background: rgba(200,106,90,.09);
@@ -487,7 +491,7 @@ body.tui #tuiOracleLeft, body.tui #tuiOracleRight { position: fixed; z-index: 12
 .tui-dock-btn.on { border-color: rgba(216,184,120,.55); color: var(--t-gold); background: rgba(216,184,120,.1); }
 .tui-dock-btn.primary { color: #f0dfb8; border-color: rgba(216,184,120,.42); background: rgba(216,184,120,.12); font-size: 12.5px; }
 .tui-dock-btn.primary:hover { border-color: rgba(216,184,120,.7); background: rgba(216,184,120,.18); }
-.tui-dock-btn .cur { color: var(--t-gold); font-family: var(--t-serif); font-size: 16px; letter-spacing: .04em; }
+.tui-dock-btn .cur { color: var(--t-gold); font-family: var(--t-serif); font-size: 12.5px; letter-spacing: .04em; }
 .tui-dock-btn .caret { font-size: 10px; color: var(--t-gold); transform: translateY(1px); }
 .tui-dock-btn svg { width: 15px; height: 15px; flex: none; }
 .tui-dock-btn .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--t-gold); display: inline-block; }
