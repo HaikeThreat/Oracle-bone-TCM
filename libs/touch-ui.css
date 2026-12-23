@@ -316,7 +316,8 @@ body.tui #tuiOracleLeft, body.tui #tuiOracleRight { position: fixed; z-index: 12
   transition: border-color .2s, background .2s, color .2s;
 }
 .tui-cta:hover { border-color: rgba(216,184,120,.7); background: linear-gradient(180deg, rgba(216,184,120,.26), rgba(216,184,120,.12)); color: #fff3da; }
-.tui-cta .arrow { color: var(--t-gold); font-family: var(--t-serif); font-size: calc(25 * var(--t-u)); letter-spacing: 0; }
+.tui-cta .arrow { color: var(--t-gold); font-family: var(--t-serif); font-size: calc(25 * var(--t-u)); letter-spacing: 0; display: inline-flex; align-items: center; }
+.tui-cta .arrow svg { width: calc(26 * var(--t-u)); height: calc(26 * var(--t-u)); display: block; }
 
 /* 左栏 · 甲骨字档案 */
 .tui-glyphbox {
