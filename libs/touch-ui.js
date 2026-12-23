@@ -124,11 +124,7 @@
     h.id = 'tuiTopbar';
     h.innerHTML =
       '<button class="tui-round" id="tuiBack" type="button" aria-label="返回展厅选择" title="返回展厅选择"><svg viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 1 L2 10 L10 19"/></svg></button>' +
-      '<div id="tuiCrumb"><b id="tuiCrumbHall">本草厅</b><i>·</i><span id="tuiCrumbItem">三七</span></div>' +
-      '<div class="tui-top-actions">' +
-        '<button class="tui-ghost" id="tuiGesture" type="button"><span class="dot"></span>手势控制</button>' +
-        '<button class="tui-ghost" id="tuiFs" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>全屏</button>' +
-      '</div>';
+      '<div id="tuiCrumb"><b id="tuiCrumbHall">本草厅</b><i>·</i><span id="tuiCrumbItem">三七</span></div>';
     document.body.appendChild(h);
     $('tuiBack').addEventListener('click', function () {
       var proc = $('procModal');
@@ -140,11 +136,6 @@
       if (KIOSK) home += (home.indexOf('?') >= 0 ? '&' : '?') + 'kiosk=1';
       try { location.replace(home); } catch (e) { location.href = home; }
     });
-    $('tuiGesture').addEventListener('click', function () {
-      if (isFn('toggleCamera')) { try { window.toggleCamera(); } catch (e) {} }
-      setTimeout(syncCam, 350);
-    });
-    $('tuiFs').addEventListener('click', function () { var b = $('btnFs'); if (b) b.click(); });
   }
   function updateCrumb() {
     var herbMode = document.body.classList.contains('herb-mode');
@@ -1248,8 +1239,10 @@
     document.body.classList.toggle('tui', !document.body.classList.contains('herb-mode'));
     if (KIOSK) document.body.classList.add('kiosk');
     if (document.body.classList.contains('part-open')) document.body.classList.remove('tui-observe-open');
-    // 甲骨厅沿用原版展厅外框（顶栏状态胶囊 / fps、中央标题、底部椭圆控制栏）：
-    // 不再生成新版顶部操作栏与底部 dock（原重复的「手势控制 / 全屏 / 字形」入口已去掉）。
+    // 甲骨厅使用新版顶栏（左上返回 + 面包屑，右上不再放重复的「手势控制 / 全屏」）
+    // 与新版底部胶囊 dock（手势控制 / 全屏 / 字形选择）；尺寸已缩到与原版底栏一致。
+    buildTopbar();
+    buildDock();
     buildOraclePanels();
     // 本草厅恢复原版底栏后，原「药材 ▾」按钮改为打开新版药材选择弹层（原 #herbPop 保持隐藏）
     var origHerbBtn = $('btnHerbs');

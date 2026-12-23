@@ -160,10 +160,13 @@ body.tui[data-state="reset"] #tuiBg .bg-l2 { transition: opacity .6s ease, filte
   #tuiBg .bg-l3, #tuiBg .bg-l3::before, #tuiBg .bg-l3::after { transform: none; }
 }
 
-/* 仅隐藏中药厅专用浮层；甲骨厅与本草厅都保留原展厅外框：
-   原顶栏（左上状态胶囊 + 右上 fps/particles）、原中央标题、原底部椭圆控制栏
-   （手势控制 / 全屏 / 字形 / 色板 / 取色，原尺寸）、原热点标注。
-   新版左右讲解栏叠放在中间留白区域，不遮挡原外框。 */
+/* 隐藏旧版常驻 UI：甲骨厅使用新版顶栏与底部 dock（尺寸已缩到与原版底栏相当），
+   旧顶栏（左上「待机」胶囊 / 右上 fps）、中央标题、旧底栏与旧返回键仅在甲骨厅隐藏；
+   本草厅恢复原展厅外框（原底栏、原中央标题、原热点、原「展厅」返回，见文末 §12） */
+body.tui:not(.herb-mode) #topbar,
+body.tui:not(.herb-mode) #label,
+body.tui:not(.herb-mode) #bar,
+body.tui:not(.herb-mode) #btnBack,
 body.tui #medPart,
 body.tui #medDot,
 body.tui #medUse,
@@ -175,24 +178,24 @@ body.tui #literatureCard > .lc-title { display: none !important; }
 
 
 /* ============================ 2. 顶部栏 ============================ */
+/* 尺寸与旧版左上角状态胶囊相当（高 32px），不再按 1920 设计稿等比放大 */
 #tuiTopbar {
   position: fixed; z-index: 26;
-  top: calc(26 * var(--t-u)); left: calc(64 * var(--t-u)); right: calc(64 * var(--t-u));
-  height: calc(68 * var(--t-u));
-  display: flex; align-items: center; gap: calc(18 * var(--t-u));
+  top: 14px; left: calc(64 * var(--t-u)); right: calc(64 * var(--t-u));
+  height: 32px;
+  display: flex; align-items: center; gap: 10px;
   pointer-events: none;
 }
 #tuiTopbar > * { pointer-events: auto; }
+#tuiTopbar .tui-round { width: 32px; height: 32px; font-size: 15px; }
+#tuiTopbar .tui-round svg { width: 10px; height: 16px; }
 #tuiCrumb {
-  display: flex; align-items: center; gap: calc(12 * var(--t-u));
-  font-size: calc(22 * var(--t-u)); letter-spacing: .08em; color: var(--t-paper2);
+  display: flex; align-items: center; gap: 8px;
+  font-size: 13px; letter-spacing: .06em; color: var(--t-paper2);
   text-shadow: 0 2px 10px rgba(0,0,0,.6);
 }
 #tuiCrumb b { font-weight: 400; color: var(--t-paper); }
 #tuiCrumb i { font-style: normal; color: var(--t-gold); opacity: .7; }
-#tuiTopbar .tui-top-actions {
-  margin-left: auto; display: flex; align-items: center; gap: calc(14 * var(--t-u));
-}
 .tui-ghost {
   height: calc(64 * var(--t-u)); padding: 0 calc(24 * var(--t-u));
   border: 1px solid var(--t-line); border-radius: calc(32 * var(--t-u));
@@ -460,31 +463,40 @@ body.tui #tuiOracleLeft, body.tui #tuiOracleRight { position: fixed; z-index: 12
 .tui-legend .lg.d b { color: var(--t-cinnabar); }
 
 /* ============================ 4. 底部操作条 ============================ */
+/* 尺寸对齐原版底部椭圆控制栏（高 50px、距底 20px、按钮高 34px / 字号 12.5px），
+   不再随 1920 设计稿放大到 92px 高。 */
 #tuiDock {
-  position: fixed; left: 50%; bottom: calc(30 * var(--t-u)); transform: translateX(-50%);
-  z-index: 30; height: calc(92 * var(--t-u));
-  display: flex; align-items: center; gap: calc(16 * var(--t-u)); padding: 0 calc(22 * var(--t-u));
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+  z-index: 30; height: 50px;
+  display: flex; align-items: center; gap: 8px; padding: 0 14px;
   background: linear-gradient(180deg, rgba(13,19,15,.86), rgba(9,13,10,.9));
-  border: 1px solid var(--t-line); border-radius: calc(46 * var(--t-u));
-  box-shadow: 0 22px 60px rgba(0,0,0,.45);
+  border: 1px solid var(--t-line); border-radius: 999px;
+  box-shadow: 0 8px 32px rgba(0,0,0,.5);
   backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
   transition: opacity .3s ease, transform .3s ease;
 }
 .tui-dock-btn {
-  height: calc(64 * var(--t-u)); padding: 0 calc(26 * var(--t-u)); border-radius: calc(32 * var(--t-u));
+  height: 34px; padding: 0 13px; border-radius: 999px;
   border: 1px solid var(--t-line); background: rgba(255,255,255,.03); color: var(--t-paper2);
-  font-family: var(--t-sans); font-size: calc(20 * var(--t-u));
-  display: flex; align-items: center; gap: calc(10 * var(--t-u)); white-space: nowrap; cursor: pointer;
+  font-family: var(--t-sans); font-size: 12.5px;
+  display: flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer;
   transition: border-color .2s, color .2s, background .2s;
 }
 .tui-dock-btn:hover { border-color: rgba(216,184,120,.5); color: #f1e3c6; }
 .tui-dock-btn.on { border-color: rgba(216,184,120,.55); color: var(--t-gold); background: rgba(216,184,120,.1); }
-.tui-dock-btn.primary { color: #f0dfb8; border-color: rgba(216,184,120,.42); background: rgba(216,184,120,.12); font-size: calc(21 * var(--t-u)); }
+.tui-dock-btn.primary { color: #f0dfb8; border-color: rgba(216,184,120,.42); background: rgba(216,184,120,.12); font-size: 12.5px; }
 .tui-dock-btn.primary:hover { border-color: rgba(216,184,120,.7); background: rgba(216,184,120,.18); }
-.tui-dock-btn .cur { color: var(--t-gold); font-family: var(--t-serif); font-size: calc(23 * var(--t-u)); letter-spacing: .04em; }
-.tui-dock-btn .caret { font-size: calc(14 * var(--t-u)); color: var(--t-gold); transform: translateY(calc(1 * var(--t-u))); }
-.tui-dock-btn svg { width: calc(22 * var(--t-u)); height: calc(22 * var(--t-u)); flex: none; }
-.tui-dock-btn .dot { width: calc(8 * var(--t-u)); height: calc(8 * var(--t-u)); border-radius: 50%; background: var(--t-gold); display: inline-block; }
+.tui-dock-btn .cur { color: var(--t-gold); font-family: var(--t-serif); font-size: 16px; letter-spacing: .04em; }
+.tui-dock-btn .caret { font-size: 10px; color: var(--t-gold); transform: translateY(1px); }
+.tui-dock-btn svg { width: 15px; height: 15px; flex: none; }
+.tui-dock-btn .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--t-gold); display: inline-block; }
+
+/* 甲骨厅左右栏与新顶栏/底栏贴齐：在 1280/1920 下都只留约 14–20px 间距 */
+body.tui:not(.herb-mode) #tuiOracleLeft,
+body.tui:not(.herb-mode) #tuiOracleRight {
+  top: min(calc(112 * var(--t-u)), 60px);
+  bottom: min(calc(142 * var(--t-u)), 90px);
+}
 
 /* 进入部位特写 / 二级页时收起 dock 与顶栏 */
 body.tui.part-open #tuiDock,
