@@ -552,11 +552,9 @@
   function oracleTabHtml(g, tab) {
     var isText = g && g.mode === 'text';
     if (tab === '卜辞') {
-      return '<div class="tui-book"><h3>卜辞释文<small>待核校</small></h3>' +
+      return '<div class="tui-book"><h3>卜辞释文</h3>' +
         '<p class="tui-src">本项目字形库未录入该字的卜辞原文、断代与《甲骨文合集》等著录编号；此处不生成或推演卜辞。</p></div>' +
-        (g.intro ? '<div class="tui-book"><h3>释形<small>字形释读</small></h3><p class="tui-quote">' + esc(g.intro) + '</p>' +
-          (g.tag ? '<p class="tui-src">标签：' + esc(g.tag) + '</p>' : '') + '</div>' : '<div class="tui-empty">本字库未附该字的释读说明。</div>') +
-        '<div class="tui-notice calm"><b>说明：</b>释读为项目字库所载科普说明；未录入的卜辞与考证结论不在此处臆补。</div>';
+        '<div class="tui-notice calm"><b>说明：</b>未录入的卜辞与考证结论不在此处臆补；字形释读见左侧「释形」。</div>';
     }
     if (tab === '造字') {
       return '<div class="tui-book"><h3>演示说明<small>About</small></h3>' +
