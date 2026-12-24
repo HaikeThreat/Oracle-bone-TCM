@@ -399,10 +399,28 @@
     } catch (e) {}
   }
   function closePicker() {
-    var ov = $('tuiPickerModal'); if (ov) { ov.classList.remove('open'); ov.setAttribute('aria-hidden', 'true'); }
+    closeOverlay($('tuiPickerModal'));
+  }
+  function openOverlay(ov) {
+    if (!ov) return;
+    if (ov._closeTimer) { clearTimeout(ov._closeTimer); ov._closeTimer = 0; }
+    ov.classList.remove('closing');
+    ov.classList.add('open');
+    ov.setAttribute('aria-hidden', 'false');
     updatePageState();
   }
-  function openOverlay(ov) { ov.classList.add('open'); ov.setAttribute('aria-hidden', 'false'); updatePageState(); }
+  function closeOverlay(ov) {
+    if (!ov || !ov.classList.contains('open')) return;
+    ov.classList.remove('open');
+    ov.classList.add('closing');
+    ov.setAttribute('aria-hidden', 'true');
+    clearTimeout(ov._closeTimer);
+    ov._closeTimer = setTimeout(function () {
+      ov.classList.remove('closing');
+      ov._closeTimer = 0;
+    }, 190);   // 与 tuiFadeOut / tuiSink 的 .18s 动画时长对齐
+    updatePageState();
+  }
 
   /* ============================================================ 6. 字形选择弹层（甲骨厅） */
   function openGlyphPicker() {
@@ -505,8 +523,7 @@
     return '<div class="tui-evo">' + html + '</div>';
   }
   function closeGlyphPicker() {
-    var ov = $('tuiGlyphModal'); if (ov) { ov.classList.remove('open'); ov.setAttribute('aria-hidden', 'true'); }
-    updatePageState();
+    closeOverlay($('tuiGlyphModal'));
   }
 
   /* ============================================================ 7. 甲骨厅面板 */
@@ -1218,7 +1235,7 @@
       if (document.body.classList.contains('herb-mode')) return;
     },
     closeHerbOverlays: function () {
-      var ov = $('tuiPickerModal'); if (ov) ov.classList.remove('open');
+      closeOverlay($('tuiPickerModal'));
     },
     state: function () {
       return {
@@ -1257,7 +1274,7 @@
       var ob = $('tuiObserve');
       if (ob && ob.classList.contains('open')) { e.preventDefault(); e.stopImmediatePropagation(); closeObserve(); return; }
       var ov = document.querySelector('.tui-overlay.open');
-      if (ov) { e.preventDefault(); e.stopImmediatePropagation(); ov.classList.remove('open'); ov.setAttribute('aria-hidden', 'true'); updatePageState(); return; }
+      if (ov) { e.preventDefault(); e.stopImmediatePropagation(); closeOverlay(ov); return; }
       if (KIOSK) {
         e.preventDefault(); e.stopImmediatePropagation();
         var home = (location.protocol === 'file:' ? 'index.html' : (location.pathname.replace(/[^/]*$/, '') || '/'));
@@ -1276,7 +1293,7 @@
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
       var open = document.querySelector('.tui-overlay.open');
-      if (open) { open.classList.remove('open'); open.setAttribute('aria-hidden', 'true'); updatePageState(); return; }
+      if (open) { closeOverlay(open); return; }
       if ($('tuiObserve') && $('tuiObserve').classList.contains('open')) closeObserve();
     });
     // 旧的分类弹层等打开时 -> 让背景进入聚焦态

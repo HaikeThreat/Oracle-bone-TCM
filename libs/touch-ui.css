@@ -537,8 +537,11 @@ body.tui.tui-observe-open #tuiTopbar { opacity: 0; pointer-events: none; }
 
 /* ============================ 5. 模态：药材选择 / 字形选择 ============================ */
 .tui-overlay { position: fixed; inset: 0; z-index: 80; display: none; }
-.tui-overlay.open { display: block; animation: tuiFadeIn .22s ease both; }
+.tui-overlay.open, .tui-overlay.closing { display: block; }
+.tui-overlay.open { animation: tuiFadeIn .22s ease both; }
+.tui-overlay.closing { animation: tuiFadeOut .18s ease both; pointer-events: none; }
 @keyframes tuiFadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tuiFadeOut { from { opacity: 1; } to { opacity: 0; } }
 .tui-scrim {
   position: absolute; inset: 0; background: rgba(4,8,6,.58);
   backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px);
@@ -554,6 +557,8 @@ body.tui.tui-observe-open #tuiTopbar { opacity: 0; pointer-events: none; }
   scrollbar-width: thin; scrollbar-color: rgba(216,184,120,.32) transparent;
 }
 @keyframes tuiRise { from { opacity: 0; transform: translate(-50%, -46%); } to { opacity: 1; transform: translate(-50%, -50%); } }
+.tui-overlay.closing .tui-picker { animation: tuiSink .18s cubic-bezier(.4, 0, .7, .3) both; }
+@keyframes tuiSink { from { opacity: 1; transform: translate(-50%, -50%); } to { opacity: 0; transform: translate(-50%, -46%); } }
 .tui-picker-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: calc(22 * var(--t-u)); gap: calc(16 * var(--t-u)); }
 .tui-picker-title {
   font-family: var(--t-serif); font-size: calc(36 * var(--t-u)); color: #f0e2c2;
