@@ -312,7 +312,7 @@ body.tui #tuiOracleLeft, body.tui #tuiOracleRight { position: fixed; z-index: 12
 
 .tui-cta {
   flex: none; margin-top: calc(14 * var(--t-u)); height: calc(64 * var(--t-u));
-  border-radius: calc(18 * var(--t-u)); border: 1px solid rgba(216,184,120,.42);
+  border-radius: 999px; border: 1px solid rgba(216,184,120,.42);
   background: linear-gradient(180deg, rgba(216,184,120,.18), rgba(216,184,120,.08));
   color: #f4e6c8; font-family: var(--t-sans); font-size: calc(22 * var(--t-u)); letter-spacing: .14em;
   display: flex; align-items: center; justify-content: center; gap: calc(14 * var(--t-u));
