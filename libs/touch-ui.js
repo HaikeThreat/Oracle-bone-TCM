@@ -1447,8 +1447,6 @@
     // 新版 UI 层仅服务甲骨厅；中药厅保留/恢复原版界面（body 上不加 tui → 新组件样式与脚本全部让位）
     document.body.classList.toggle('tui', !herbMode);
     document.body.dataset.hall = herbMode ? 'herb' : 'oracle';
-    var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', herbMode ? '#04060a' : '#14100c');
     if (herbMode) { document.title = '溯源本草'; api.closeOracleOverlays(); }
     else { document.title = '智解甲骨'; api.closeHerbOverlays(); }
     var g = (typeof curGlyph3D !== 'undefined' && curGlyph3D) || null;
