@@ -329,7 +329,7 @@ body.tui #tuiOracleLeft, body.tui #tuiOracleRight { position: fixed; z-index: 12
 
 .tui-cta {
   flex: none; margin-top: calc(14 * var(--t-u)); height: calc(64 * var(--t-u));
-  border-radius: 999px; border: 1px solid rgba(216,184,120,.42);
+  border-radius: calc(18 * var(--t-u)); border: 1px solid rgba(216,184,120,.42);
   background: linear-gradient(180deg, rgba(216,184,120,.18), rgba(216,184,120,.08));
   color: #f4e6c8; font-family: var(--t-sans); font-size: calc(22 * var(--t-u)); letter-spacing: .14em;
   display: flex; align-items: center; justify-content: center; gap: calc(14 * var(--t-u));
@@ -337,19 +337,11 @@ body.tui #tuiOracleLeft, body.tui #tuiOracleRight { position: fixed; z-index: 12
   transition: border-color .2s, background .2s, color .2s;
 }
 .tui-cta:hover { border-color: rgba(216,184,120,.7); background: linear-gradient(180deg, rgba(216,184,120,.26), rgba(216,184,120,.12)); color: #fff3da; }
-/* 「重新聚形」仅视觉上去掉外容器（边框 / 底色 / 投影），保留文字 + 环形箭头的可点击区域 */
-#tuiReplayGlyph,
-#tuiReplayGlyph:hover {
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-}
-#tuiReplayGlyph:hover { color: #fff3da; }
 .tui-cta .arrow { color: var(--t-gold); font-family: var(--t-serif); font-size: calc(25 * var(--t-u)); letter-spacing: 0; display: inline-flex; align-items: center; }
 .tui-cta .arrow svg { width: calc(26 * var(--t-u)); height: calc(26 * var(--t-u)); display: block; }
-/* 点击「重新聚形」时环形箭头逆时针转一圈 */
-.tui-cta .arrow.spin { animation: tuiSpinCCW .9s cubic-bezier(.35, 0, .25, 1); }
-@keyframes tuiSpinCCW { from { transform: rotate(0deg); } to { transform: rotate(-360deg); } }
+/* 点击「重新聚形」时环形箭头顺时针转一圈 */
+.tui-cta .arrow.spin { animation: tuiSpinCW .9s cubic-bezier(.35, 0, .25, 1); }
+@keyframes tuiSpinCW { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .tui-cta .arrow.spin { animation: none; } }
 
 /* 左栏 · 甲骨字档案 */
