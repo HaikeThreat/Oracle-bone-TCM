@@ -47,18 +47,17 @@ body:not(.tui) #tuiIdle { display: none !important; }
 }
 #tuiBg > * { position: absolute; pointer-events: none; }
 
-/* L0 底色：保留展厅原有的墨蓝黑星空底（不使用图片，不改展厅气质） */
+/* L0 底色：辉光由 touch-ui.js 逐像素画进 canvas（随机抖动），不用 CSS 渐变。
+   极暗渐变被浏览器光栅化到 8bit 时会加有序抖动（Bayer 4×4），在暗场呈现规则
+   斜向编织纹；量化发生在最后一步，blur 也消不掉。随机抖动不成相干图案。
+   pixelated 让缩放走最近邻，避免插值造出平滑值后又被量化出编织纹。 */
 #tuiBg .bg-l0 {
   inset: -12%;
-  background:
-    radial-gradient(ellipse 44% 50% at 50% 42%, rgba(28,38,52,.42) 0%, rgba(12,18,26,.28) 40%, rgba(4,6,10,0) 76%),
-    radial-gradient(ellipse 92% 92% at 50% 52%, #0a1119 0%, #060a10 48%, #04060a 100%);
   animation: tuiBreath 16s ease-in-out infinite alternate;
 }
-body:not(.herb-mode) #tuiBg .bg-l0 {
-  background:
-    radial-gradient(ellipse 44% 50% at 50% 42%, rgba(58,42,22,.42) 0%, rgba(22,18,12,.3) 40%, rgba(4,6,10,0) 78%),
-    radial-gradient(ellipse 92% 92% at 50% 52%, #0c0f12 0%, #07090a 48%, #04060a 100%);
+#tuiBg .bg-glow-cv {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  image-rendering: pixelated;
 }
 @keyframes tuiBreath {
   from { transform: scale(1); opacity: .92; }
@@ -83,17 +82,10 @@ body:not(.herb-mode) #tuiBg .bg-l0 {
   to   { transform: translate3d(-4%, 3%, 0); }
 }
 
-/* L2 虚化远景：为保持展厅原有气质，不再铺氛围照片；仅保留极淡的径向渐晕 */
+/* L2 中央暖色高光：同 L0，辉光画进 canvas 而非 CSS 渐变 */
 #tuiBg .bg-l2 {
   inset: 0;
-  background:
-    radial-gradient(ellipse 36% 44% at 50% 44%, rgba(255,222,170,.10) 0%, rgba(255,210,150,.04) 46%, rgba(0,0,0,0) 74%);
-  filter: none; opacity: .9; animation: none;
-}
-body:not(.herb-mode) #tuiBg .bg-l2 {
-  background:
-    radial-gradient(ellipse 36% 44% at 50% 44%, rgba(255,214,150,.09) 0%, rgba(255,200,130,.035) 46%, rgba(0,0,0,0) 74%);
-  filter: none; animation: none;
+  opacity: .9; animation: none;
 }
 @keyframes tuiKenHerb {
   from { transform: scale(1.05) translate3d(-0.6%, .4%, 0); }
@@ -133,12 +125,9 @@ body:not(.herb-mode) #tuiBg .bg-l2 {
 /* L4 暖色尘埃 / 金色微粒（canvas） */
 #tuiBg #tuiDust { inset: 0; width: 100%; height: 100%; opacity: .8; }
 
-/* 统一压暗与暗角（轻），保留 3D 舞台本身的明暗 */
+/* 统一压暗与暗角（轻）：同 L0/L2，画进 canvas；focus 态的另一套停靠点由 JS 切换 */
 #tuiBg .bg-shade {
   inset: 0;
-  background:
-    linear-gradient(180deg, rgba(4,6,10,.42) 0%, rgba(4,6,10,.04) 18%, rgba(4,6,10,0) 44%, rgba(4,6,10,.06) 72%, rgba(4,6,10,.6) 100%),
-    radial-gradient(ellipse 112% 112% at 50% 50%, rgba(0,0,0,0) 58%, rgba(0,0,0,.5) 100%);
 }
 
 /* 状态联动：browse / focus / reset */
@@ -149,9 +138,6 @@ body.tui[data-state="focus"] #tuiBg .bg-l1,
 body.tui[data-state="focus"] #tuiBg .bg-l3 { animation-play-state: paused; }
 body.tui[data-state="focus"] #tuiBg .bg-l2 { opacity: .55; animation-play-state: paused; }
 body.tui[data-state="focus"] #tuiBg #tuiDust { opacity: .24; }
-body.tui[data-state="focus"] #tuiBg .bg-shade { background:
-    linear-gradient(180deg, rgba(4,6,10,.5) 0%, rgba(4,6,10,.08) 20%, rgba(4,6,10,0) 44%, rgba(4,6,10,.1) 72%, rgba(4,6,10,.68) 100%),
-    radial-gradient(ellipse 112% 112% at 50% 50%, rgba(0,0,0,0) 52%, rgba(0,0,0,.58) 100%); }
 body.tui[data-state="reset"] #tuiBg .bg-l2 { transition: opacity .6s ease, filter .6s ease; opacity: .55; }
 
 @media (prefers-reduced-motion: reduce) {

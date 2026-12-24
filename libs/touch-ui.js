@@ -1042,6 +1042,151 @@
     if (b && b.scrollIntoView) { try { b.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {} }
   }
 
+  /* ==================================================== 8b. 背景辉光（canvas 随机抖动） */
+  /* L0 / L2 / shade 原为 CSS 渐变。极暗渐变光栅化到 8bit 时浏览器会加有序抖动（Bayer），
+     在暗场呈规则斜向编织纹；量化在最后一步，blur 消不掉。这里逐像素合成后加随机
+     抖动，随机噪点不成相干图案。颜色停靠点与原 CSS 渐变一致。 */
+  function initGlow() {
+    var host = $('tuiBg'); if (!host) return;
+    var SHADE_BASE = [
+      { linear: true, st: [[0, 4, 6, 10, .42], [.18, 4, 6, 10, .04], [.44, 4, 6, 10, 0], [.72, 4, 6, 10, .06], [1, 4, 6, 10, .6]] },
+      { cx: .50, cy: .50, rx: 1.12, ry: 1.12, st: [[.58, 0, 0, 0, 0], [1, 0, 0, 0, .5]] }
+    ];
+    var SHADE_FOCUS = [
+      { linear: true, st: [[0, 4, 6, 10, .5], [.20, 4, 6, 10, .08], [.44, 4, 6, 10, 0], [.72, 4, 6, 10, .1], [1, 4, 6, 10, .68]] },
+      { cx: .50, cy: .50, rx: 1.12, ry: 1.12, st: [[.52, 0, 0, 0, 0], [1, 0, 0, 0, .58]] }
+    ];
+    var layers = [
+      { el: host.querySelector('.bg-l0'), specs: [
+        { cx: .50, cy: .42, rx: .44, ry: .50, st: [[0, 58, 42, 22, .42], [.40, 22, 18, 12, .30], [.78, 4, 6, 10, 0]] },
+        { cx: .50, cy: .52, rx: .92, ry: .92, st: [[0, 12, 15, 18, 1], [.48, 7, 9, 10, 1], [1, 4, 6, 10, 1]] }
+      ] },
+      { el: host.querySelector('.bg-l2'), specs: [
+        { cx: .50, cy: .44, rx: .36, ry: .44, st: [[0, 255, 214, 150, .09], [.46, 255, 200, 130, .035], [.74, 0, 0, 0, 0]] }
+      ] },
+      { el: host.querySelector('.bg-shade') }
+    ];
+    var shade = layers[2];
+    var LUT_N = 4096;
+
+    // 预乘 alpha 查表（与 CSS 渐变一致，避免向透明黑塌陷）。t 只依赖 sqrt(A[x]+B[y])，
+    // 查表把逐像素的停靠点搜索换成一次索引；4096 级的取整误差远小于 1/255。
+    function buildLut(sp, tMax) {
+      var lut = new Float64Array(LUT_N * 4), st = sp.st, n = st.length, i, k;
+      for (i = 0; i < LUT_N; i++) {
+        var t = tMax * i / (LUT_N - 1), a, b, u = 0, o = i * 4;
+        if (t <= st[0][0]) { a = st[0]; b = a; }
+        else if (t >= st[n - 1][0]) { a = st[n - 1]; b = a; }
+        else {
+          for (k = 1; k < n; k++) {
+            if (t <= st[k][0]) { a = st[k - 1]; b = st[k]; u = (t - a[0]) / (b[0] - a[0]); break; }
+          }
+        }
+        lut[o] = a[1] * a[4] + (b[1] * b[4] - a[1] * a[4]) * u;
+        lut[o + 1] = a[2] * a[4] + (b[2] * b[4] - a[2] * a[4]) * u;
+        lut[o + 2] = a[3] * a[4] + (b[3] * b[4] - a[3] * a[4]) * u;
+        lut[o + 3] = a[4] + (b[4] - a[4]) * u;
+      }
+      return lut;
+    }
+
+    function paint(L, specs, tag) {
+      var el = L.el; if (!el) return;
+      var bw = el.offsetWidth, bh = el.offsetHeight;
+      if (!bw || !bh) return;
+      var sel = 'canvas.bg-glow-cv[data-v="' + tag + '"]';
+      var cv = el.querySelector(sel);
+      if (!cv) { cv = document.createElement('canvas'); cv.className = 'bg-glow-cv'; cv.dataset.v = tag; el.appendChild(cv); }
+      var dpr = Math.min(2, window.devicePixelRatio || 1);
+      var W = Math.max(1, Math.round(bw * dpr)), H = Math.max(1, Math.round(bh * dpr));
+      if (cv.width === W && cv.height === H && cv.dataset.painted === '1') return;
+      cv.width = W; cv.height = H;
+      var ctx = cv.getContext('2d'); if (!ctx) return;
+      var img = ctx.createImageData(W, H), d = img.data;
+      var ng = specs.length, g, x, y;
+      // t² = A[x] + B[y]，逐行逐列预计算；线性渐变只随 y 变，整行共用一个索引
+      var ax = [], by = [], tEnd2 = [], aEnd = [], luts = [], ksc = [], maxOff = [], isLin = [], rowOff = [];
+      for (g = 0; g < ng; g++) {
+        var sp = specs[g], A = new Float64Array(W), B = new Float64Array(H), q, mA = 0, mB = 0;
+        if (sp.linear) {
+          for (y = 0; y < H; y++) { q = (y + .5) / H; B[y] = q * q; }
+          mB = B[H - 1];
+        } else {
+          for (x = 0; x < W; x++) { q = ((x + .5) / W - sp.cx) / sp.rx; A[x] = q * q; }
+          for (y = 0; y < H; y++) { q = ((y + .5) / H - sp.cy) / sp.ry; B[y] = q * q; }
+          mA = A[0] > A[W - 1] ? A[0] : A[W - 1];
+          mB = B[0] > B[H - 1] ? B[0] : B[H - 1];
+        }
+        ax.push(A); by.push(B); isLin.push(!!sp.linear); rowOff.push(0);
+        var last = sp.st[sp.st.length - 1];
+        tEnd2.push(last[0] * last[0]); aEnd.push(last[4]);
+        var tMax = Math.sqrt(mA + mB) || 1;
+        luts.push(buildLut(sp, tMax)); ksc.push((LUT_N - 1) / tMax); maxOff.push((LUT_N - 1) * 4);
+      }
+      for (y = 0; y < H; y++) {
+        for (g = 0; g < ng; g++) {
+          if (!isLin[g]) continue;
+          var ro = (Math.sqrt(by[g][y]) * ksc[g] | 0) * 4;
+          rowOff[g] = ro > maxOff[g] ? maxOff[g] : ro;
+        }
+        var j = y * W * 4;
+        for (x = 0; x < W; x++, j += 4) {
+          var ar = 0, ag = 0, ab = 0, aa = 0;
+          for (g = ng - 1; g >= 0; g--) {
+            var off;
+            if (isLin[g]) off = rowOff[g];
+            else {
+              var tt = ax[g][x] + by[g][y];
+              if (aEnd[g] === 0 && tt >= tEnd2[g]) continue;   // 末端全透明，此外无贡献
+              off = (Math.sqrt(tt) * ksc[g] | 0) * 4;
+              if (off > maxOff[g]) off = maxOff[g];
+            }
+            var Lu = luts[g], sa = Lu[off + 3], ia = 1 - sa;
+            ar = Lu[off] + ar * ia; ag = Lu[off + 1] + ag * ia; ab = Lu[off + 2] + ab * ia; aa = sa + aa * ia;
+          }
+          var n = Math.random() - .5;
+          if (aa >= .999) {
+            d[j] = ar + n < 0 ? 0 : ar + n > 255 ? 255 : Math.round(ar + n);
+            d[j + 1] = ag + n < 0 ? 0 : ag + n > 255 ? 255 : Math.round(ag + n);
+            d[j + 2] = ab + n < 0 ? 0 : ab + n > 255 ? 255 : Math.round(ab + n);
+            d[j + 3] = 255;
+          } else if (aa <= 0) {
+            d[j] = 0; d[j + 1] = 0; d[j + 2] = 0; d[j + 3] = 0;
+          } else {
+            var inv = 1 / aa;
+            d[j] = Math.round(ar * inv); d[j + 1] = Math.round(ag * inv); d[j + 2] = Math.round(ab * inv);
+            var al = Math.round(aa * 255 + n);
+            d[j + 3] = al < 0 ? 0 : al > 255 ? 255 : al;
+          }
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      cv.dataset.painted = '1';
+    }
+
+    function paintAll() {
+      paint(layers[0], layers[0].specs, 'a');
+      paint(layers[1], layers[1].specs, 'a');
+      paint(shade, SHADE_BASE, 'base');
+      paint(shade, SHADE_FOCUS, 'focus');
+      syncShade();
+    }
+    var tid = 0;
+    window.addEventListener('resize', function () { clearTimeout(tid); tid = setTimeout(paintAll, 180); });
+    // shade 的 focus 变体（原 CSS 的 focus 覆盖规则）预先画好，切换只改显隐，不重绘
+    function syncShade() {
+      if (!shade.el) return;
+      var focus = document.body.dataset.state === 'focus';
+      var a = shade.el.querySelector('canvas[data-v="base"]');
+      var b = shade.el.querySelector('canvas[data-v="focus"]');
+      if (a) a.style.display = focus ? 'none' : '';
+      if (b) b.style.display = focus ? '' : 'none';
+    }
+    new MutationObserver(syncShade).observe(document.body, { attributes: true, attributeFilter: ['data-state'] });
+    paintAll();
+    window.__tuiGlowRepaint = paintAll;
+  }
+
   /* ============================================================ 9. 动态背景尘埃 */
   function initDust() {
     var cv = $('tuiDust'); if (!cv) return;
@@ -1220,7 +1365,7 @@
     else { document.title = '智解甲骨'; api.closeHerbOverlays(); }
     var g = (typeof curGlyph3D !== 'undefined' && curGlyph3D) || null;
     document.body.dataset.glyph = g && g.ch ? g.ch : '';
-    if (!herbMode) { ensureEvolution(); var d = $('tuiDockPicker'); if (d) d.setAttribute('aria-label', '选择甲骨字形'); }
+    if (!herbMode) { ensureEvolution(); var d = $('tuiDockPicker'); if (d) d.setAttribute('aria-label', '选择甲骨字形'); if (window.__tuiGlowRepaint) window.__tuiGlowRepaint(); }
     updateCrumb(); updateDock(); updatePageState();
   }
 
@@ -1284,6 +1429,7 @@
     installWrappers();
     syncMode();
     tuiRenderHerbCard(); tuiRenderEvidence(); tuiRenderOracle(); updateCrumb(); updateDock();
+    initGlow();
     initDust();
     initIdle();
     if (KIOSK) {
