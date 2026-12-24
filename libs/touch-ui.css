@@ -320,6 +320,14 @@ body.tui #tuiOracleLeft, body.tui #tuiOracleRight { position: fixed; z-index: 12
   transition: border-color .2s, background .2s, color .2s;
 }
 .tui-cta:hover { border-color: rgba(216,184,120,.7); background: linear-gradient(180deg, rgba(216,184,120,.26), rgba(216,184,120,.12)); color: #fff3da; }
+/* 「重新聚形」仅视觉上去掉外容器（边框 / 底色 / 投影），保留文字 + 环形箭头的可点击区域 */
+#tuiReplayGlyph,
+#tuiReplayGlyph:hover {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+#tuiReplayGlyph:hover { color: #fff3da; }
 .tui-cta .arrow { color: var(--t-gold); font-family: var(--t-serif); font-size: calc(25 * var(--t-u)); letter-spacing: 0; display: inline-flex; align-items: center; }
 .tui-cta .arrow svg { width: calc(26 * var(--t-u)); height: calc(26 * var(--t-u)); display: block; }
 /* 点击「重新聚形」时环形箭头逆时针转一圈 */
