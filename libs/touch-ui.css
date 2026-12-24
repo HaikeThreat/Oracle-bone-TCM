@@ -175,6 +175,8 @@ body.tui #herbPop,
 body.tui #pvLabels { display: none !important; }
 /* 旧的右栏标题（新版用 .tui-eyebrow 取代） */
 body.tui #literatureCard > .lc-title { display: none !important; }
+/* 甲骨厅字形选择已换成新版弹层，旧版字形面板不再显示 */
+body.tui:not(.herb-mode) #glyphPanel { display: none !important; }
 
 /* 甲骨厅提示文字（如「正在重新聚形…」）：视觉上去掉外容器，仅保留文字 */
 body.tui:not(.herb-mode) #herbToast {

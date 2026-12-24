@@ -415,16 +415,10 @@
           '<button class="tui-round" type="button" data-close="1" aria-label="关闭">×</button></header>' +
           '<input class="tui-glyph-search" id="tuiGlyphSearch" type="search" placeholder="搜索：字 / 拼音 / 释义（如 心、xin、脏腑）" autocomplete="off">' +
           '<div class="tui-glyph-grid" id="tuiGlyphGrid"></div>' +
-          '<footer class="tui-picker-foot"><span>仅列出项目内置甲骨文字形库中已收录的字形；未收录者不作甲骨字展示</span>' +
-          '<button class="tui-link" type="button" id="tuiAnyCharBtn">任意字 · 楷体示意 →</button></footer>' +
+          '<footer class="tui-picker-foot"><span>仅列出项目内置甲骨文字形库中已收录的字形；未收录者不作甲骨字展示</span></footer>' +
         '</section>');
       ov.addEventListener('click', function (e) {
         if (e.target && e.target.getAttribute && e.target.getAttribute('data-close')) closeGlyphPicker();
-      });
-      $('tuiAnyCharBtn').addEventListener('click', function () {
-        closeGlyphPicker();
-        var bg = $('btnGlyphs');
-        if (bg) bg.click();     // 打开原有字形面板（含「任意字·楷体」输入）
       });
       $('tuiGlyphSearch').addEventListener('input', function () { renderGlyphGrid(this.value); });
     }
@@ -447,7 +441,7 @@
         return (g.ch && String(g.ch).toLowerCase().indexOf(qq) >= 0) || (g.py && g.py.indexOf(qq) >= 0) || (g.intro && g.intro.indexOf(qq) >= 0) || (g.tag && g.tag.indexOf(qq) >= 0);
       });
     }
-    if (!list.length) { grid.innerHTML = '<div class="tui-empty" style="grid-column:1/-1">未找到匹配的字形。请尝试其它关键词，或使用主页「任意字」搜索。</div>'; return; }
+    if (!list.length) { grid.innerHTML = '<div class="tui-empty" style="grid-column:1/-1">未找到匹配的字形。请尝试其它关键词。</div>'; return; }
     grid.innerHTML = list.map(function (g) {
       return '<button class="tui-gopt' + (cur && cur.ch === g.ch ? ' on' : '') + '" type="button" data-ch="' + esc(g.ch) + '">' +
         '<span class="gg">' + esc(glyphCharOf(g)) + '</span><span class="gn">' + esc(g.ch) + '</span></button>';
