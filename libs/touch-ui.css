@@ -97,26 +97,21 @@ body:not(.tui) #tuiIdle { display: none !important; }
 }
 
 /* L3 边缘纹样：调低透明度，避免压过展厅星空 */
+/* 纹样由 touch-ui.js 画进 canvas（覆盖率抗锯齿 + 随机抖动），不用 repeating-linear-gradient：
+   1px 硬边周期线会与屏幕像素栅格拍频成摩尔纹。角度、间距、环位与原渐变逐一对齐。 */
 #tuiBg .bg-l3 {
   inset: -2%;
   opacity: .05;
-  background-image:
-    radial-gradient(circle at 12% 30%, transparent 0 21%, rgba(216,184,120,.55) 21.15%, transparent 21.5%),
-    radial-gradient(circle at 90% 70%, transparent 0 27%, rgba(216,184,120,.4) 27.15%, transparent 27.5%),
-    repeating-linear-gradient(122deg, transparent 0 46px, rgba(216,184,120,.30) 46px 47px, transparent 47px 112px),
-    repeating-linear-gradient(64deg, transparent 0 83px, rgba(216,184,120,.22) 83px 84px, transparent 84px 197px);
   mask-image: radial-gradient(ellipse 76% 74% at 50% 48%, transparent 42%, #000 100%);
   -webkit-mask-image: radial-gradient(ellipse 76% 74% at 50% 48%, transparent 42%, #000 100%);
   animation: tuiFloat 11s ease-in-out infinite alternate;
   will-change: transform;
 }
-#tuiBg .bg-l3::before, #tuiBg .bg-l3::after {
-  content: ""; position: absolute; inset: 0; opacity: .55;
-  background-image:
-    repeating-linear-gradient(28deg, transparent 0 130px, rgba(216,184,120,.28) 130px 131px, transparent 131px 290px);
+#tuiBg .bg-l3-b, #tuiBg .bg-l3-c {
+  position: absolute; inset: 0; opacity: .55;
 }
-#tuiBg .bg-l3::before { animation: tuiFloat 9s ease-in-out .8s infinite alternate-reverse; }
-#tuiBg .bg-l3::after  { animation: tuiFloat 12s ease-in-out 1.6s infinite alternate; }
+#tuiBg .bg-l3-b { animation: tuiFloat 9s ease-in-out .8s infinite alternate-reverse; }
+#tuiBg .bg-l3-c { animation: tuiFloat 12s ease-in-out 1.6s infinite alternate; }
 @keyframes tuiFloat {
   from { transform: translate3d(-4px, 3px, 0) rotate(-.2deg); }
   to   { transform: translate3d(6px, -6px, 0) rotate(.35deg); }
@@ -142,9 +137,9 @@ body.tui[data-state="reset"] #tuiBg .bg-l2 { transition: opacity .6s ease, filte
 
 @media (prefers-reduced-motion: reduce) {
   #tuiBg .bg-l0, #tuiBg .bg-l1, #tuiBg .bg-l2, #tuiBg .bg-l3,
-  #tuiBg .bg-l3::before, #tuiBg .bg-l3::after { animation: none !important; }
+  #tuiBg .bg-l3-b, #tuiBg .bg-l3-c { animation: none !important; }
   #tuiBg .bg-l2 { transform: none; }
-  #tuiBg .bg-l3, #tuiBg .bg-l3::before, #tuiBg .bg-l3::after { transform: none; }
+  #tuiBg .bg-l3, #tuiBg .bg-l3-b, #tuiBg .bg-l3-c { transform: none; }
 }
 
 /* 隐藏旧版常驻 UI：甲骨厅使用新版顶栏与底部 dock（尺寸已缩到与原版底栏相当），

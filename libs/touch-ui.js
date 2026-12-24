@@ -1164,11 +1164,99 @@
       cv.dataset.painted = '1';
     }
 
+    // L3 边缘纹样：角度 / 周期 / 线宽 / 环半径与原 CSS 渐变逐一对齐（长度单位 CSS px）
+    var L3_RINGS = [
+      { cx: .12, cy: .30, r0: .21, rm: .2115, r1: .215, a: .55 },
+      { cx: .90, cy: .70, r0: .27, rm: .2715, r1: .275, a: .40 }
+    ];
+    var L3_MAIN = [
+      { deg: 122, period: 112, lo: 46, hi: 47, a: .30 },
+      { deg: 64, period: 197, lo: 83, hi: 84, a: .22 }
+    ];
+    var L3_SUB = [{ deg: 28, period: 290, lo: 130, hi: 131, a: .28 }];
+
+    // 纹样全是同色 (216,184,120)，只需累积 alpha。线按像素在渐变轴上的跨度做覆盖率
+    // 抗锯齿（1px 硬边会走样），末端统一加随机抖动，避免量化出规则图案。
+    function paintLines(el, rings, lines) {
+      if (!el) return;
+      var bw = el.offsetWidth, bh = el.offsetHeight;
+      if (!bw || !bh) return;
+      // :scope > 限定直接子级：.bg-l3 内还嵌着 b/c 两层，各自的 canvas 不能串用
+      var cv = el.querySelector(':scope > canvas.bg-glow-cv');
+      if (!cv) { cv = document.createElement('canvas'); cv.className = 'bg-glow-cv'; el.appendChild(cv); }
+      var dpr = Math.min(2, window.devicePixelRatio || 1);
+      var W = Math.max(1, Math.round(bw * dpr)), H = Math.max(1, Math.round(bh * dpr));
+      if (cv.width === W && cv.height === H && cv.dataset.painted === '1') return;
+      cv.width = W; cv.height = H;
+      var ctx = cv.getContext('2d'); if (!ctx) return;
+      var img = ctx.createImageData(W, H), d = img.data;
+      var i, x, y;
+
+      // CSS 渐变角 0deg 朝上、顺时针：轴 n=(sin,-cos)，渐变线过中心，长 |bw·nx|+|bh·ny|
+      var ln = [];
+      for (i = 0; i < lines.length; i++) {
+        var s = lines[i], th = s.deg * Math.PI / 180;
+        var nx = Math.sin(th), ny = -Math.cos(th);
+        var len = Math.abs(bw * nx) + Math.abs(bh * ny);
+        ln.push({
+          nx: nx / dpr, ny: ny / dpr, p: s.period, lo: s.lo, hi: s.hi, a: s.a,
+          c: len / 2 - (bw * nx + bh * ny) / 2,
+          h: (Math.abs(nx) + Math.abs(ny)) / (2 * dpr)   // 半个设备像素在渐变轴上的 CSS px 跨度
+        });
+      }
+      var rg = [];
+      for (i = 0; i < rings.length; i++) {
+        var r = rings[i], rcx = r.cx * bw, rcy = r.cy * bh;
+        var fx = bw * Math.max(r.cx, 1 - r.cx), fy = bh * Math.max(r.cy, 1 - r.cy);
+        var far = Math.sqrt(fx * fx + fy * fy) || 1;
+        var A = new Float64Array(W), B = new Float64Array(H), q;
+        for (x = 0; x < W; x++) { q = (x + .5) / dpr - rcx; A[x] = q * q; }
+        for (y = 0; y < H; y++) { q = (y + .5) / dpr - rcy; B[y] = q * q; }
+        rg.push({ A: A, B: B, inv: 1 / far, r0: r.r0, rm: r.rm, r1: r.r1, a: r.a,
+                  lo2: r.r0 * r.r0 * far * far, hi2: r.r1 * r.r1 * far * far });
+      }
+      var nl = ln.length, nr = rg.length, rowS = new Float64Array(nl);
+      for (y = 0; y < H; y++) {
+        for (i = 0; i < nl; i++) {
+          var L = ln[i], g0 = .5 * L.nx + (y + .5) * L.ny + L.c;
+          rowS[i] = g0 - Math.floor(g0 / L.p) * L.p;
+        }
+        var j = y * W * 4;
+        for (x = 0; x < W; x++, j += 4) {
+          var aa = 0, k, t2, rr, v;
+          for (i = nl - 1; i >= 0; i--) {          // CSS 里首个背景在最上层，故倒序叠加
+            var Ln = ln[i], sv = rowS[i];
+            rowS[i] = sv + Ln.nx;
+            if (rowS[i] >= Ln.p) rowS[i] -= Ln.p; else if (rowS[i] < 0) rowS[i] += Ln.p;
+            var cov = (Math.min(sv + Ln.h, Ln.hi) - Math.max(sv - Ln.h, Ln.lo)) / (2 * Ln.h);
+            if (cov > 0) { v = Ln.a * (cov > 1 ? 1 : cov); aa += v * (1 - aa); }
+          }
+          for (k = nr - 1; k >= 0; k--) {
+            var R = rg[k];
+            t2 = R.A[x] + R.B[y];
+            if (t2 < R.lo2 || t2 > R.hi2) continue;
+            rr = Math.sqrt(t2) * R.inv;
+            v = rr < R.rm ? R.a * (rr - R.r0) / (R.rm - R.r0) : R.a * (R.r1 - rr) / (R.r1 - R.rm);
+            if (v > 0) aa += v * (1 - aa);
+          }
+          if (aa <= 0) { d[j] = 0; d[j + 1] = 0; d[j + 2] = 0; d[j + 3] = 0; continue; }
+          var al = Math.round(aa * 255 + Math.random() - .5);
+          d[j] = 216; d[j + 1] = 184; d[j + 2] = 120;
+          d[j + 3] = al < 0 ? 0 : al > 255 ? 255 : al;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      cv.dataset.painted = '1';
+    }
+
     function paintAll() {
       paint(layers[0], layers[0].specs, 'a');
       paint(layers[1], layers[1].specs, 'a');
       paint(shade, SHADE_BASE, 'base');
       paint(shade, SHADE_FOCUS, 'focus');
+      paintLines(host.querySelector('.bg-l3'), L3_RINGS, L3_MAIN);
+      paintLines(host.querySelector('.bg-l3-b'), [], L3_SUB);
+      paintLines(host.querySelector('.bg-l3-c'), [], L3_SUB);
       syncShade();
     }
     var tid = 0;
