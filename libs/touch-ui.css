@@ -176,6 +176,23 @@ body.tui #pvLabels { display: none !important; }
 /* 旧的右栏标题（新版用 .tui-eyebrow 取代） */
 body.tui #literatureCard > .lc-title { display: none !important; }
 
+/* 甲骨厅提示文字（如「正在重新聚形…」）：视觉上去掉外容器，仅保留文字 */
+body.tui:not(.herb-mode) #herbToast {
+  background: transparent;
+  border-color: transparent;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  padding: 0;
+  max-width: none;
+  text-align: center;
+  color: #f4e6c8;
+  font-size: 13px;
+  letter-spacing: .06em;
+  text-shadow: 0 1px 8px rgba(0,0,0,.85);
+}
+
 
 /* ============================ 2. 顶部栏 ============================ */
 /* 尺寸与旧版左上角状态胶囊相当（高 32px），不再按 1920 设计稿等比放大 */

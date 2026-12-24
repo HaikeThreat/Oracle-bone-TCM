@@ -666,7 +666,18 @@
       var holdS = (typeof AMBIENT_HOLD_SECS !== 'undefined') ? AMBIENT_HOLD_SECS : 4;
       var disS = (typeof AMBIENT_DISPERSE_SECS !== 'undefined') ? AMBIENT_DISPERSE_SECS : 2;
       var gapS = (typeof AMBIENT_GAP_SECS !== 'undefined') ? AMBIENT_GAP_SECS : 3;
+      // 待机巡字的触发条件是 noInput（无摄像头手、无鼠标虚拟手、无捏合锁）。
+      // 用户在画布上点过/拖过之后 mouse 虚拟手会一直保持 active，导致主循环每帧
+      // 把 ambientIdle 清 0，这里点「重新聚形」永远不生效 —— 先释放残留的虚拟手与锁。
+      try {
+        if (typeof virtualHand !== 'undefined' && virtualHand) {
+          virtualHand.active = false; virtualHand.down = false;
+        }
+      } catch (e) {}
+      try { if (typeof gatherLock !== 'undefined') gatherLock = false; } catch (e) {}
       ambientIdle = first + 0.02;           // 立即进入待机聚形节奏
+      // 从聚形阶段起点重新开始（若正处在保持/散开阶段，也要先复位相位才有反应）
+      try { ambientPhase = 0; ambientSwitched = false; } catch (e) {}
       clearInterval(tuiReplayGather._iv); clearTimeout(tuiReplayGather._to);
       tuiReplayGather._iv = setInterval(function () {
         try { if (ambient) ambientSwitched = true; } catch (e) {}   // 本轮不轮到下一个字
