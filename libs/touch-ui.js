@@ -561,7 +561,7 @@
       return '<div class="tui-book"><h3>演示说明<small>About</small></h3>' +
         '<p class="tui-src">当前为现有「粒子聚形」动画：由散开的星尘汇聚为字形，再随气体散开。项目尚未录入象形／形声／假借的分镜脚本，此处不冒充文字学定论。</p></div>' +
         '<div class="tui-notice calm"><b>学术口径：</b>金文、篆书、隶书等后世字形仅作演变节点，不能倒推为商代甲骨字形。</div>' +
-        '<button class="tui-cta" id="tuiReplayGlyph" type="button"><span>重新聚形</span><span class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20.6 12 A8.6 8.6 0 1 1 20.35 10.15"/><path d="M20.6 4 V9.5 H15.1"/></svg></span></button>';
+        '<button class="tui-cta" id="tuiReplayGlyph" type="button"><span>重新聚形</span><span class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20.52 13.2 A8.6 8.6 0 1 1 19.29 7.44"/><path d="M20.52 3.8 V8.3 H15.1"/></svg></span></button>';
     }
     if (tab === '药字') {
       if (isText) return '<div class="tui-empty">该字为楷体示意，未见可靠甲骨著录，不作药字关联与字形溯源。</div>';
@@ -646,6 +646,12 @@
     if (rp) rp.addEventListener('click', function () {
       var ok = tuiReplayGather();
       toast(ok ? '正在重新聚形…' : '聚形演示暂时不可用');
+      var ic = rp.querySelector('.arrow');
+      if (ic) {
+        ic.classList.remove('spin');
+        void ic.offsetWidth;   // 重排以重新触发同一动画
+        ic.classList.add('spin');
+      }
     });
     right.querySelectorAll('[data-herb-link]').forEach(function (b) {
       b.addEventListener('click', function () { jumpToHerb(b.dataset.herbLink, g.ch); });
