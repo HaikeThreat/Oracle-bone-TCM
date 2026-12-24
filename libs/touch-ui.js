@@ -122,20 +122,10 @@
     if ($('tuiTopbar')) return;
     var h = document.createElement('header');
     h.id = 'tuiTopbar';
+    // 左上角不再放返回按钮，仅保留展厅/当前字面包屑
     h.innerHTML =
-      '<button class="tui-round" id="tuiBack" type="button" aria-label="返回展厅选择" title="返回展厅选择"><svg viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 1 L2 10 L10 19"/></svg></button>' +
       '<div id="tuiCrumb"><b id="tuiCrumbHall">本草厅</b><i>·</i><span id="tuiCrumbItem">三七</span></div>';
     document.body.appendChild(h);
-    $('tuiBack').addEventListener('click', function () {
-      var proc = $('procModal');
-      if (proc && proc.classList.contains('open')) { try { closeProcModal(); } catch (e) {} return; }
-      var part = $('partModal');
-      if ((part && part.classList.contains('open')) || (typeof PV !== 'undefined' && PV.on)) { try { closePartModal(); } catch (e) {} return; }
-      if ($('tuiObserve') && $('tuiObserve').classList.contains('open')) { closeObserve(); return; }
-      var home = (location.protocol === 'file:' ? 'index.html' : (location.pathname.replace(/[^/]*$/, '') || '/'));
-      if (KIOSK) home += (home.indexOf('?') >= 0 ? '&' : '?') + 'kiosk=1';
-      try { location.replace(home); } catch (e) { location.href = home; }
-    });
   }
   function updateCrumb() {
     var herbMode = document.body.classList.contains('herb-mode');
