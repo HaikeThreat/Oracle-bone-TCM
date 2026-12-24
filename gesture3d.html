@@ -20,12 +20,16 @@
     if (mode === 'herb') {
       document.documentElement.classList.add('mode-herb-pending');
       document.title = '溯源本草';
-    } else if (mode === 'oracle') {
+    } else {
+      // 甲骨厅：新版 UI 由 touch-ui.js 接管；在它启动完成前先隐藏 body，
+      // 避免先闪出旧版顶栏/底栏/字形界面。
+      document.documentElement.classList.add('mode-oracle-pending');
       document.title = '智解甲骨';
     }
     // 初始化失败兜底：最多隐藏 4 秒，避免页面永远空白。
     setTimeout(function () {
       document.documentElement.classList.remove('mode-herb-pending');
+      document.documentElement.classList.remove('mode-oracle-pending');
     }, 4000);
   })();
 </script>
@@ -48,7 +52,8 @@
   html, body { width:100%; height:100%; overflow:hidden; background:#04060a;
     -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
     -webkit-tap-highlight-color:transparent; overscroll-behavior:none; }
-  html.mode-herb-pending body { visibility:hidden; }
+  html.mode-herb-pending body,
+  html.mode-oracle-pending body { visibility:hidden; }
   input { -webkit-user-select:text; user-select:text; }   /* 本页表单控件只有 input；将来加入其它可编辑控件时补进选择器 */
   body { font-family: "PingFang SC","Microsoft YaHei",sans-serif; color:#cfe0f4; }
   /* touch-action:none 是触屏适配的关键：不设的话浏览器会把手指拖动当成
@@ -15136,6 +15141,6 @@ function maybeShowOnboard() {
   });
 }
 </script>
-<script src="libs/touch-ui.js?v=21"></script>
+<script src="libs/touch-ui.js?v=22"></script>
 </body>
 </html>

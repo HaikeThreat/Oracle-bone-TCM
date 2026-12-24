@@ -1282,6 +1282,8 @@
     });
     mo.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-state'] });
     updatePageState();
+    // 新版 UI 已接管并完成首屏渲染：解除甲骨厅加载前遮罩
+    document.documentElement.classList.remove('mode-oracle-pending');
     return true;
   }
 
