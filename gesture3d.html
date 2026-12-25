@@ -1743,7 +1743,7 @@
      把下面的版本号加一即可让浏览器重新拉取；不改则命中本地缓存、零请求。
      两个运行时用 JS 注入加载（而非静态 <script src>）：静态 src 无法拼接 ?v=，
      一旦被 immutable 缓存就再也刷不掉。 -->
-<script>const ASSET_V = '71';</script>
+<script>const ASSET_V = '72';</script>
 <!-- 结构式图片内嵌为 data URL：file:// 下不依赖本地图片加载，也不会污染画布 -->
 <script src="libs/structure_data.js"></script>
 <!-- 结构式粒子点坐标预生成：file:// 下不读画布也能保持点阵效果 -->
@@ -10294,6 +10294,10 @@ function buildRealBaizhi(buf, state = REAL) {
         mat.roughness = 0.92;
         mat.normalScale.set(1.12, 1.12);
       }
+      // 只压叶面自身的受光响应（等价于只给叶片降光）：顶部主光把叶面照得发白发黄，
+      // 实测是漫反射过曝，镜面高光几乎不占亮度，所以不去动灯光（白花要保持亮度），
+      // 只给叶面乘一个偏绿的系数；叶脉细管不乘，保持原来的浅色。
+      if (/^leaf/i.test(meshDef.name)) mat.color.setRGB(0.66, 0.76, 0.70);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.name = meshDef.name || 'herb';
       mesh.userData.part = realPartFromName(mesh.name);

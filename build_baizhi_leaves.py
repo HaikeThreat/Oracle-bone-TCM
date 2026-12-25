@@ -129,6 +129,7 @@ class Builder:
         self.pos = []
         self.col = []
         self.idx = []
+        self._tip_pitch = []
 
     def vert(self, p, c):
         self.pos.extend(p)
@@ -240,14 +241,18 @@ def roll_vec(v, u, ang):
 
 
 SAG_K = 0.16
-# 第四根茎（从下往上，y=0.75）整簇的自然重力弧：茎与叶一起随离茎距离渐弯，
-# 而不是叶尖单独钩弯。GBEND 控制弧度（越小越挺），FOURTH_DROOP 只微调小叶上仰偏置。
+# 第四根茎（从下往上，y=0.75）小叶上仰偏置：只微调方向，不改叶片形状。
 FOURTH_DROOP = 0.35
-GBEND = 0.18
 # 尖端第三节（顶生三级叶轴）额外重力 sag：让 tip 茎比中段更弯一点，叶片弯度不变。
 TIP_BEND = 1.2
-# 第四簇顶生小叶仍上翘：仅该片叶（叶片+叶脉）绕叶基下撇 30°，茎与叶形不动。
-TIP_PITCH_DEG = 30.0
+# 整株下垂：每片复叶各自成簇，按重力弧下沉（离茎越远沉得越多），再给每枚小叶一个
+# 绕叶基的下撇角，叶尖垂下、彼此叠压。下部老叶更垂，上部嫩叶更挺。
+ARC_K = 0.18                 # 下部大叶的重力弧
+ARC_K_YOUNG = 0.10           # 上部嫩叶
+ARC_K_BRANCH = 0.07          # 枝生小叶
+LEAF_PITCH_DEG = 14.0        # 下部大叶每枚小叶的下撇角
+LEAF_PITCH_YOUNG_DEG = 8.0
+LEAF_PITCH_BRANCH_DEG = 6.0
 
 
 def gravity_arc(builder, node, k):
@@ -266,8 +271,8 @@ def merge_builder(dst, src):
     dst.idx.extend(i + off for i in src.idx)
 
 
-def pitch_down(builder, start, pivot, direction, ang):
-    """把 start 之后的顶点绕 pivot 下撇 ang：轴为水平面内垂直于叶片朝向的单位向量。"""
+def pitch_down(builder, start, end, pivot, direction, ang):
+    """把 [start, end) 的顶点绕 pivot 下撇 ang：轴为水平面内垂直于叶片朝向的单位向量。"""
     hx, hz = direction[0], direction[2]
     n = math.sqrt(hx * hx + hz * hz)
     if n < 1e-6:
@@ -277,7 +282,7 @@ def pitch_down(builder, start, pivot, direction, ang):
     ax, ay, az = hz, 0.0, -hx
     c, s = math.cos(ang), math.sin(ang)
     P = builder.pos
-    for i in range(start, len(P), 3):
+    for i in range(start, end, 3):
         x, y, z = P[i] - pivot[0], P[i + 1] - pivot[1], P[i + 2] - pivot[2]
         dot = ax * x + ay * y + az * z
         cx, cy, cz = ay * z - az * y, az * x - ax * z, ax * y - ay * x
@@ -287,14 +292,11 @@ def pitch_down(builder, start, pivot, direction, ang):
 
 
 def apply_tip_pitch(bld, node, k):
-    """重力弧之后再下撇，保证最终角度精确；圆心随弧同步下沉。"""
-    req = getattr(bld, '_tip_pitch', None)
-    if not req:
-        return
-    start, pivot, dirv, ang = req
-    px, py, pz = pivot
-    py -= k * ((px - node[0]) ** 2 + (pz - node[2]) ** 2)
-    pitch_down(bld, start, (px, py, pz), dirv, ang)
+    """重力弧之后再逐枚下撇叶尖；圆心随弧同步下沉。"""
+    for start, end, pivot, dirv, ang in bld._tip_pitch:
+        px, py, pz = pivot
+        py -= k * ((px - node[0]) ** 2 + (pz - node[2]) ** 2)
+        pitch_down(bld, start, end, (px, py, pz), dirv, ang)
 
 
 def sag_pts(A, B, load, segs=6):
@@ -449,8 +451,8 @@ def divided_leaflet(blade, vein, pet, base, ld, L, W, start_ring=None, simple=Fa
         leaflet(blade, vein, base, bd, roll_vec((0, 1, 0), bd, random.uniform(-0.6, 0.6)),
                 L * 1.30, W * 0.72, jitter(col, 0.010), fine=False)
         if tip_pitch:
-            blade._tip_pitch = (b0, base, bd, tip_pitch)
-            vein._tip_pitch = (v0, base, bd, tip_pitch)
+            blade._tip_pitch.append((b0, len(blade.pos), base, bd, tip_pitch))
+            vein._tip_pitch.append((v0, len(vein.pos), base, bd, tip_pitch))
         return
     R = add(base, scale(ld, L * 0.5))
     sub_pts = sag_pts(base, R, 0.4 + tipbend)
@@ -466,8 +468,12 @@ def divided_leaflet(blade, vein, pet, base, ld, L, W, start_ring=None, simple=Fa
             tip = add(bse, scale(pd, 0.008))
             pet.tube(bse, tip, 0.0018, 0.0014, jitter(COL_PETIOLE, 0.02), sides=3)
             plen = W * 1.55 * (1 - 0.10 * t)
+            b0, v0 = len(blade.pos), len(vein.pos)
             leaflet(blade, vein, tip, pd, roll_vec((0, 1, 0), pd, random.uniform(-0.7, 0.7)),
                     plen, plen * 0.52, jitter(col, 0.010), fine=(plen < 0.20))
+            if tip_pitch:
+                blade._tip_pitch.append((b0, len(blade.pos), tip, pd, tip_pitch))
+                vein._tip_pitch.append((v0, len(vein.pos), tip, pd, tip_pitch))
     pd = unit(add(ld, (0, yb(random.uniform(-0.22, 0.35)), 0)))
     b0, v0 = len(blade.pos), len(vein.pos)
     up = roll_vec((0, 1, 0), pd, random.uniform(-0.6, 0.6))
@@ -481,8 +487,8 @@ def divided_leaflet(blade, vein, pet, base, ld, L, W, start_ring=None, simple=Fa
             leaflet(blade, vein, lb, bd, up, W * 1.95 * random.uniform(0.60, 0.70),
                     W * 0.62 * 0.66, jitter(col, 0.010))
     if tip_pitch:
-        blade._tip_pitch = (b0, Rc, pd, tip_pitch)
-        vein._tip_pitch = (v0, Rc, pd, tip_pitch)
+        blade._tip_pitch.append((b0, len(blade.pos), Rc, pd, tip_pitch))
+        vein._tip_pitch.append((v0, len(vein.pos), Rc, pd, tip_pitch))
 
 
 def compound_leaf(blade, vein, pet, node, az, size, rs, stemk=1.0,
@@ -1368,27 +1374,34 @@ def main():
         col = COL_LEAF_YOUNG if upper else COL_LEAF
         fourth = abs(y - 0.75) < 1e-6
         droop = FOURTH_DROOP if fourth else 0.0
-        if fourth:
-            tb, tv = Builder(), Builder()
-        else:
-            tb, tv = (bladeTop, veinTop) if upper else (blade, veinB)
+        arc_k = ARC_K_YOUNG if upper else ARC_K
+        pitch = math.radians(LEAF_PITCH_YOUNG_DEG if upper else LEAF_PITCH_DEG)
+        # 每片叶先单独成簇，才能各自按自己的着生点做重力弧，弯完再并回主 builder。
+        tb, tv = Builder(), Builder()
         compound_leaf(tb, tv, tb, nd, az, s, rs, stemk=0.75, el=el, lenk=lk,
                       npairs=(2 if upper else 3), col=col, droop=droop,
-                      tipbend=(0.0 if upper else TIP_BEND),
-                      tip_pitch=(math.radians(TIP_PITCH_DEG) if fourth else 0.0))
-        if fourth:
-            gravity_arc(tb, nd, GBEND)
-            gravity_arc(tv, nd, GBEND)
-            apply_tip_pitch(tb, nd, GBEND)
-            apply_tip_pitch(tv, nd, GBEND)
-            merge_builder(blade, tb)
-            merge_builder(veinB, tv)
+                      tipbend=(0.0 if upper else TIP_BEND), tip_pitch=pitch)
+        gravity_arc(tb, nd, arc_k)
+        gravity_arc(tv, nd, arc_k)
+        apply_tip_pitch(tb, nd, arc_k)
+        apply_tip_pitch(tv, nd, arc_k)
+        dst_b, dst_v = (bladeTop, veinTop) if upper else (blade, veinB)
+        merge_builder(dst_b, tb)
+        merge_builder(dst_v, tv)
     # 枝生小叶：着生点/方向取自原模型几何（第 4 层侧枝上），保持原位
     br_base = (-0.032, 1.758, -0.271)
     br_dir = unit(sub((-0.101, 1.785, -0.171), br_base))
     br_az = math.atan2(br_dir[2], br_dir[0])
-    compound_leaf(bladeTop, veinTop, bladeTop, br_base, br_az, 0.55, 0.012,
-                  stemk=0.75, el=2, lenk=0.85, npairs=2, col=COL_LEAF_YOUNG)
+    br_b, br_v = Builder(), Builder()
+    compound_leaf(br_b, br_v, br_b, br_base, br_az, 0.55, 0.012,
+                  stemk=0.75, el=2, lenk=0.85, npairs=2, col=COL_LEAF_YOUNG,
+                  tip_pitch=math.radians(LEAF_PITCH_BRANCH_DEG))
+    gravity_arc(br_b, br_base, ARC_K_BRANCH)
+    gravity_arc(br_v, br_base, ARC_K_BRANCH)
+    apply_tip_pitch(br_b, br_base, ARC_K_BRANCH)
+    apply_tip_pitch(br_v, br_base, ARC_K_BRANCH)
+    merge_builder(bladeTop, br_b)
+    merge_builder(veinTop, br_v)
     # 根在叶之后生成：不消耗叶的随机序列，叶片几何与上一版完全一致
     rootB, scarB = build_root()
 
