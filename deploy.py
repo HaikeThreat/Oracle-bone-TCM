@@ -29,7 +29,7 @@ ROOT_FILES = ["index.html", "gesture3d.html",
 # 网页 icon 统一放在 icons/，页面用 <link rel="icon"> 声明；
 # favicon.ico 额外在站点根再放一份，兼容不读 HTML、直接请求 /favicon.ico 的客户端
 ICON_FILES = ["favicon.ico",
-              "favicon-20261201.ico", "favicon-20261201.png",
+              "favicon-20261201.png",
               "apple-touch-icon-20261201.png",
               "apple-touch-icon-1024-20261201.png"]
 
