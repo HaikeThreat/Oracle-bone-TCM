@@ -24,8 +24,11 @@ out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(base, "dist")
 # 站点根文件
 ROOT_FILES = ["index.html", "gesture3d.html",
               # 甲骨厅字形流变数据（金文/篆书/隶书，约 5.7MB；放根目录以启用 nginx 的 gzip）
-              "glyph_evolution.js",
-              "favicon.ico",
+              "glyph_evolution.js"]
+
+# 网页 icon 统一放在 icons/，页面用 <link rel="icon"> 声明；
+# favicon.ico 额外在站点根再放一份，兼容不读 HTML、直接请求 /favicon.ico 的客户端
+ICON_FILES = ["favicon.ico",
               "favicon-20261201.ico", "favicon-20261201.png",
               "apple-touch-icon-20261201.png",
               "apple-touch-icon-1024-20261201.png"]
@@ -68,12 +71,14 @@ LIB_FILES = [
 
 missing = [f for f in ROOT_FILES if not os.path.isfile(os.path.join(base, f))]
 missing += [f for f in LIB_FILES if not os.path.isfile(os.path.join(base, "libs", f))]
+missing += [f for f in ICON_FILES if not os.path.isfile(os.path.join(base, "icons", f))]
 if missing:
     sys.exit("缺少必需文件: " + " ".join(missing))
 
 if os.path.exists(out):
     shutil.rmtree(out)
 os.makedirs(os.path.join(out, "libs"))
+os.makedirs(os.path.join(out, "icons"))
 
 total = 0
 for f in ROOT_FILES:
@@ -84,6 +89,11 @@ for f in LIB_FILES:
     src = os.path.join(base, "libs", f)
     shutil.copy2(src, os.path.join(out, "libs", f))
     total += os.path.getsize(src)
+for f in ICON_FILES:
+    src = os.path.join(base, "icons", f)
+    shutil.copy2(src, os.path.join(out, "icons", f))
+    total += os.path.getsize(src)
+shutil.copy2(os.path.join(base, "icons", "favicon.ico"), os.path.join(out, "favicon.ico"))
 
 # 许可与来源声明一并随站点发布（公开部署时应可查）
 extra = 0
@@ -94,7 +104,7 @@ for f in ("LICENSE", "THIRD-PARTY-NOTICE.md", "README.md"):
         extra += 1
 
 print(f"✔ 已生成站点目录: {out}")
-print(f"  文件 {len(ROOT_FILES) + len(LIB_FILES) + extra} 个，合计 {total / 1024 / 1024:.1f} MB")
+print(f"  文件 {len(ROOT_FILES) + len(LIB_FILES) + len(ICON_FILES) + 1 + extra} 个，合计 {total / 1024 / 1024:.1f} MB")
 print(f"  （仓库 libs/ 为 {sum(os.path.getsize(os.path.join(base,'libs',f)) for f in os.listdir(os.path.join(base,'libs')) if os.path.isfile(os.path.join(base,'libs',f))) / 1024 / 1024:.1f} MB，"
       f"未纳入 AYJGW.ttf —— 它仅供 build_glyphs.py 构建时子集化）")
 print()
