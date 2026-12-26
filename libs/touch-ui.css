@@ -6,6 +6,20 @@
    本文件只负责展示层；不改动 Three.js、模型与数据接口。
    ========================================================================== */
 
+/* 汉典释义里的生僻字（《康熙》《说文》中的 CJK 扩展 B 等）系统字体普遍缺字，
+   这里用花園明朝（HanaMinA/B）子集兜底；仅在主字体缺字时浏览器才会下载它们。
+   许可：Hanazono Font License / SIL OFL 1.1，见 libs/zdic_fallback_LICENSE.txt */
+@font-face {
+  font-family: "ZRareHanB";
+  src: url("zdic_fallback_b.woff2?v=1") format("woff2");
+  font-weight: 400; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: "ZRareHanA";
+  src: url("zdic_fallback_a.woff2?v=1") format("woff2");
+  font-weight: 400; font-style: normal; font-display: swap;
+}
+
 body.tui {
   /* —— 颜色令牌 —— */
   --t-ink: #080d0a;
@@ -18,8 +32,8 @@ body.tui {
   --t-cinnabar: #c86a5a;
   --t-line: rgba(216,184,120,.16);
   --t-panel: linear-gradient(180deg, rgba(13,19,15,.84), rgba(10,15,12,.66));
-  --t-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif;
-  --t-sans: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+  --t-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", "ZRareHanB", "ZRareHanA", serif;
+  --t-sans: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "ZRareHanB", "ZRareHanA", sans-serif;
   /* 1 设计像素（1920×1080 基准，取宽/高比例的较小者，保证不被视口截断） */
   --t-u: min(0.0520833vw, 0.0925926vh);
 
@@ -253,6 +267,8 @@ body.tui.herb-mode:not(.part-open) #literatureCard { display: flex; }
 body.tui:not(.herb-mode):not(.part-open) #tuiOracleLeft { display: flex; left: calc(64 * var(--t-u)); }
 body.tui:not(.herb-mode):not(.part-open) #tuiOracleRight { display: flex; right: calc(64 * var(--t-u)); }
 body.tui #tuiOracleLeft, body.tui #tuiOracleRight { position: fixed; z-index: 12; }
+/* 左右栏里继承默认字体的元素（如详细解释列表）也要带上生僻字兜底字体 */
+body.tui #tuiOracleLeft, body.tui #tuiOracleRight { font-family: var(--t-sans); }
 
 /* 左栏 · 药物档案 */
 .tui-left .tui-eyebrow, .tui-right .tui-eyebrow { flex: none; }
@@ -363,6 +379,13 @@ body.tui #tuiOracleLeft, body.tui #tuiOracleRight { position: fixed; z-index: 12
   filter: drop-shadow(0 0 calc(14 * var(--t-u)) rgba(216,184,120,.32));
 }
 .tui-glyphbox .gb-glyph.evo svg path { fill: currentColor; }
+/* 拓片型金文的反相蒙版（白色字口 PNG，用 currentColor 着色） */
+.tui-glyphbox .gb-glyph.evo .evo-inv {
+  width: calc(102 * var(--t-u)); height: calc(102 * var(--t-u)); display: block; background-color: currentColor;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: center; mask-position: center;
+  -webkit-mask-size: contain; mask-size: contain;
+  filter: drop-shadow(0 0 calc(14 * var(--t-u)) rgba(216,184,120,.32));
+}
 /* 非甲骨书体方框里的《说文》简介：固定 3 行封顶，完整原文在 title 悬停提示里 */
 .tui-glyphbox .gb-meta .gb-brief {
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
@@ -395,6 +418,11 @@ body.tui #tuiOracleLeft, body.tui #tuiOracleRight { position: fixed; z-index: 12
 .tui-evo .node .g.regular { font-family: var(--t-serif); }
 .tui-evo .node .g.evo svg { width: calc(50 * var(--t-u)); height: calc(50 * var(--t-u)); display: block; overflow: visible; }
 .tui-evo .node .g.evo svg path { fill: currentColor; }
+.tui-evo .node .g.evo .evo-inv {
+  width: calc(46 * var(--t-u)); height: calc(46 * var(--t-u)); display: block; background-color: currentColor;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: center; mask-position: center;
+  -webkit-mask-size: contain; mask-size: contain;
+}
 .tui-evo .node .g.none { color: var(--t-paper3); opacity: .42; font-size: calc(15 * var(--t-u)); font-family: var(--t-sans); letter-spacing: .02em; }
 .tui-evo .node .l { display: block; font-size: calc(14 * var(--t-u)); color: var(--t-paper3); margin-top: calc(4 * var(--t-u)); letter-spacing: .06em; white-space: nowrap; }
 .tui-evo .node.cur .l { color: var(--t-gold); }

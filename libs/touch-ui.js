@@ -548,7 +548,7 @@
     if (evoState === 1) return;
     evoState = 1;
     var s = document.createElement('script');
-    s.src = 'glyph_evolution.js?v=1';
+    s.src = 'glyph_evolution.js?v=2';
     s.async = true;
     s.onload = function () {
       evoState = 2;
@@ -606,13 +606,22 @@
   function curScript() {
     try { return (typeof curGlyphScript !== 'undefined' && curGlyphScript) || 'oracle'; } catch (e) { return 'oracle'; }
   }
+  // 流变字形的 SVG 内容：普通字形直接填路径；拓片型（ev.inv）用反相蒙版
+  // （evoInvMaskURL 来自 gesture3d.html，返回白色字口笔画 PNG，靠 CSS mask 取 currentColor 着色）
+  function evoGlyphInner(ev, key) {
+    if (ev.inv) {
+      var url = (typeof evoInvMaskURL === 'function') ? evoInvMaskURL(ev, key) : '';
+      if (url) return '<i class="evo-inv" aria-hidden="true" style="-webkit-mask-image:url(' + url + ');mask-image:url(' + url + ')"></i>';
+    }
+    var paths = ev.p.map(function (d) { return '<path d="' + esc(d) + '"/>'; }).join('');
+    return '<svg viewBox="' + esc(ev.v || '0 0 400 400') + '" aria-hidden="true" focusable="false">' + paths + '</svg>';
+  }
   function evoNodeHtml(ch, key, label) {
     var ev = evoData(ch) && evoData(ch)[key];
     if (!ev || !ev.p || !ev.p.length) return '';
     var cur = curScript() === key;
-    var paths = ev.p.map(function (d) { return '<path d="' + esc(d) + '"/>'; }).join('');
     return '<button type="button" class="node' + (cur ? ' cur' : '') + '" data-script="' + key + '" title="点击：粒子聚形为' + esc(label) + '">' +
-      '<span class="g evo"><svg viewBox="' + esc(ev.v || '0 0 400 400') + '" aria-hidden="true" focusable="false">' + paths + '</svg></span>' +
+      '<span class="g evo">' + evoGlyphInner(ev, ch + ':' + key) + '</span>' +
       '<span class="l">' + esc(label) + '</span></button>';
   }
   function evoAxisHtml(g, rec) {
@@ -665,8 +674,7 @@
     if (labels[sc]) {
       var ev = evoData(g.ch) && evoData(g.ch)[sc];
       if (ev && ev.p && ev.p.length) {
-        var paths = ev.p.map(function (d) { return '<path d="' + esc(d) + '"/>'; }).join('');
-        return '<div class="tui-glyphbox"><button type="button" class="gb-glyph evo gb-replay" title="点击重新聚形" aria-label="重新聚形"><svg viewBox="' + esc(ev.v || '0 0 400 400') + '" aria-hidden="true" focusable="false">' + paths + '</svg></button>' +
+        return '<div class="tui-glyphbox"><button type="button" class="gb-glyph evo gb-replay" title="点击重新聚形" aria-label="重新聚形">' + evoGlyphInner(ev, g.ch + ':' + sc) + '</button>' +
           '<div class="gb-meta">' + briefMetaHtml(labels[sc] + '字形', shuowenBrief(zd)) + '</div></div>';
       }
     }
