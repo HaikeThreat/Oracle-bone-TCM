@@ -7623,11 +7623,12 @@ function renderMedUse(name) {
 }
 // 药用部位只在「点击画面 / 手进入画面」后出现；首次进入不直接亮出来。
 let medRevealed = false;
-// 切到中药模型时的操作提示：短暂出现后自然淡出（不随待机反复出现）。
+// 刚进入中药展厅时的操作提示：短暂出现后自然淡出，只出现一次，切换药材不再重复。
 // 时长对手机和电脑一致，不做设备区分。
 let medHintShowTimer = 0;
 let medHintHideTimer = 0;
-const MED_HINT_DELAY_MS = 0;     // 切换药材后立即出现
+let medHintShown = false;       // 已提示过就不再出现
+const MED_HINT_DELAY_MS = 0;     // 进入展厅后立即出现
 const MED_HINT_MS = 2200;        // 出现后保持 2.2 秒
 function clearMedHintTimers() {
   clearTimeout(medHintShowTimer);
@@ -9839,7 +9840,13 @@ function buildRealPicker(state) {
     stencilBuffer: false,
   });
   const pickScene = new THREE.Scene();
-  const pickRoot = state.mesh.clone(true);
+  // three 的 Object3D.copy 会把 userData 整体 JSON 往返一遍；root.userData.content 是整株模型，
+  // 克隆前先摘掉，否则要把百万顶点序列化成 200MB 的字符串再解析回来。
+  const srcContent = state.mesh.userData.content;
+  if (srcContent) delete state.mesh.userData.content;
+  let pickRoot;
+  try { pickRoot = state.mesh.clone(true); }
+  finally { if (srcContent) state.mesh.userData.content = srcContent; }
   pickRoot.visible = true;
   pickRoot.matrixAutoUpdate = false;
   const mats = {};
@@ -10245,7 +10252,11 @@ function buildRealBaizhi(buf, state = REAL) {
     const start = (bv.byteOffset || 0) + (a.byteOffset || 0);
     return new C(bin.buffer, bin.byteOffset + start, a.count * nums[a.type]);
   }
+  const texCache = new Map();
   function tex(i, srgb) {
+    const key = i + (srgb ? 's' : 'l');
+    const hit = texCache.get(key);
+    if (hit) return hit;
     const img = g.images[i], bv = g.bufferViews[img.bufferView];
     const blob = new Blob([new Uint8Array(bin.buffer, bin.byteOffset + (bv.byteOffset || 0), bv.byteLength)], { type: img.mimeType });
     const url = URL.createObjectURL(blob);
@@ -10253,6 +10264,7 @@ function buildRealBaizhi(buf, state = REAL) {
     t.flipY = false;
     t.anisotropy = plantAniso();
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    texCache.set(key, t);
     return t;
   }
   const textured = !!(g.images && g.images.length >= 3);
@@ -11239,9 +11251,11 @@ function activateHerb(name) {
     if (FLOWER_INSET[key].points) FLOWER_INSET[key].points.visible = false;
   }
   hideMedUI();
-  // 操作提示：切换药材后立即出现，保持 2.2 秒，随后自然淡出。
+  // 操作提示：只在刚进入中药展厅（第一次激活药材）时出现一次，保持 2.2 秒后自然淡出；
+  // 之后切换药材、进出部位特写都不再重复。
   const hint = document.getElementById('medHint');
-  if (hint) {
+  if (hint && !medHintShown) {
+    medHintShown = true;
     hint.innerHTML = '滚轮缩放 · 拖动旋转 · 点击部位<small>Scroll to zoom · drag to rotate · click a part</small>';
     clearMedHintTimers();
     hint.classList.remove('on');
