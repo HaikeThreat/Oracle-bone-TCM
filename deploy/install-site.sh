@@ -58,6 +58,10 @@ LIB_FILES=(
   # 甲骨厅新版 UI 层（gesture3d.html 引入；中药厅不启用）
   touch-ui.css
   touch-ui.js
+  # 汉典释义生僻字兜底字体（花園明朝 HanaMinA/B 子集 + 许可说明）
+  zdic_fallback_a.woff2
+  zdic_fallback_b.woff2
+  zdic_fallback_LICENSE.txt
 )
 
 [ "$(id -u)" -eq 0 ] || { echo "请用 root 或 sudo 执行" >&2; exit 1; }

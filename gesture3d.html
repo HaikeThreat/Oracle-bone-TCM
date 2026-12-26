@@ -38,7 +38,7 @@
 <link rel="apple-touch-icon" sizes="1024x1024" href="icons/apple-touch-icon-1024-20261201.png">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon-20261201.png">
 <meta name="theme-color" content="#04060a">
-<link rel="stylesheet" href="libs/touch-ui.css?v=30">
+<link rel="stylesheet" href="libs/touch-ui.css?v=31">
 <style>
   :root { --panel: rgba(14,18,26,.78); --line: rgba(120,160,220,.25); --gold:#ffc46b; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -3062,11 +3062,66 @@ let curGlyphScript = 'oracle';
 // 与左侧卡片里 <svg> 渲染的是同一份数据：window.GLYPH_EVOLUTION[ch][script] = { v, p }。
 // 用 Path2D 画到离屏画布后，走与字体字形完全相同的「墨迹包围盒 → 粒子目标」流程，
 // 这样各书体粒子的大小、亮度、成形手感都和甲骨文一致。
+// ev.inv=1：汉典的拓片型金文（整块拓片作底、字口镂空）——把墨迹取反为字口笔画再采样。
+function invertRubbingData(data, CSZ, thr) {
+  const N = CSZ * CSZ;
+  const filled = new Uint8Array(N);
+  let fx0 = CSZ, fy0 = CSZ, fx1 = -1, fy1 = -1;
+  for (let y = 0; y < CSZ; y++)
+    for (let x = 0; x < CSZ; x++) {
+      const i = y * CSZ + x;
+      if (data[i * 4 + 3] / 255 > thr) {
+        filled[i] = 1;
+        if (x < fx0) fx0 = x; if (x > fx1) fx1 = x;
+        if (y < fy0) fy0 = y; if (y > fy1) fy1 = y;
+      }
+    }
+  if (fx1 < fx0) return null;
+  // 先从包围盒边界泛洪，标记与外部相通的透明区域（不属于字口）
+  const mark = new Uint8Array(N);
+  const stack = [];
+  const push = (i) => { if (!filled[i] && !mark[i]) { mark[i] = 1; stack.push(i); } };
+  for (let x = fx0; x <= fx1; x++) { push(fy0 * CSZ + x); push(fy1 * CSZ + x); }
+  for (let y = fy0; y <= fy1; y++) { push(y * CSZ + fx0); push(y * CSZ + fx1); }
+  while (stack.length) {
+    const p = stack.pop(), px = p % CSZ, py = (p / CSZ) | 0;
+    if (px > fx0) push(p - 1);
+    if (px < fx1) push(p + 1);
+    if (py > fy0) push(p - CSZ);
+    if (py < fy1) push(p + CSZ);
+  }
+  // 剩下被拓片底包围的镂空区域就是字口笔画；丢弃极小噪点，保留边缘灰阶
+  const out = new Uint8ClampedArray(data.length);
+  const comp = [];
+  for (let y = fy0; y <= fy1; y++)
+    for (let x = fx0; x <= fx1; x++) {
+      const start = y * CSZ + x;
+      if (filled[start] || mark[start]) continue;
+      comp.length = 0; mark[start] = 1; stack.push(start);
+      while (stack.length) {
+        const p = stack.pop(); comp.push(p);
+        const px = p % CSZ, py = (p / CSZ) | 0;
+        if (px > fx0) { const q = p - 1; if (!filled[q] && !mark[q]) { mark[q] = 1; stack.push(q); } }
+        if (px < fx1) { const q = p + 1; if (!filled[q] && !mark[q]) { mark[q] = 1; stack.push(q); } }
+        if (py > fy0) { const q = p - CSZ; if (!filled[q] && !mark[q]) { mark[q] = 1; stack.push(q); } }
+        if (py < fy1) { const q = p + CSZ; if (!filled[q] && !mark[q]) { mark[q] = 1; stack.push(q); } }
+      }
+      if (comp.length >= 4) {
+        for (let k = 0; k < comp.length; k++) {
+          const u = comp[k], i4 = u * 4;
+          out[i4] = 255; out[i4 + 1] = 255; out[i4 + 2] = 255;
+          out[i4 + 3] = 255 - data[i4 + 3];   // 字口内部原 alpha=0 → 255；边缘保留灰阶
+        }
+      }
+    }
+  return out;
+}
 function rasterizeEvoGlyph(ev, CSZ, MARGIN, thr) {
   if (!ev || !ev.p || !ev.p.length || typeof Path2D === 'undefined') return null;
   const nums = String(ev.v || '0 0 400 400').trim().split(/[\s,]+/).map(Number);
   const vx = isFinite(nums[0]) ? nums[0] : 0, vy = isFinite(nums[1]) ? nums[1] : 0;
   const vw = (nums[2] > 0 ? nums[2] : 400), vh = (nums[3] > 0 ? nums[3] : 400);
+  const inv = !!ev.inv;
   let paths;
   try { paths = ev.p.map(d => new Path2D(d)); } catch (e) { return null; }
   const g = gcv.getContext('2d', gctxOpt);
@@ -3082,6 +3137,11 @@ function rasterizeEvoGlyph(ev, CSZ, MARGIN, thr) {
     for (const p of paths) g.fill(p, 'nonzero');
     g.restore();
   };
+  const grab = () => {
+    let d = g.getImageData(0, 0, CSZ, CSZ).data;
+    if (inv) { const m = invertRubbingData(d, CSZ, thr); if (!m) return null; d = m; }
+    return d;
+  };
   const bboxOf = (data) => {
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
     for (let y = 0; y < CSZ; y++)
@@ -3096,7 +3156,8 @@ function rasterizeEvoGlyph(ev, CSZ, MARGIN, thr) {
   const fit = (CSZ - 2 * MARGIN) / Math.max(vw, vh);
   const vbCx = vx + vw / 2, vbCy = vy + vh / 2;
   draw(fit, vbCx, vbCy);
-  let data = g.getImageData(0, 0, CSZ, CSZ).data;
+  let data = grab();
+  if (!data) return null;
   let bb = bboxOf(data);
   if (bb.x1 < bb.x0) return null;
   // 第二遍：以墨迹中心为轴放大到铺满画布（与字体分支「贴边重画」同目的：
@@ -3106,18 +3167,41 @@ function rasterizeEvoGlyph(ev, CSZ, MARGIN, thr) {
   const inkDim = Math.max(bb.x1 - bb.x0 + 1, bb.y1 - bb.y0 + 1);
   const fit2 = fit * (CSZ - 2 * MARGIN) / inkDim;
   draw(fit2, inkCx, inkCy);
-  data = g.getImageData(0, 0, CSZ, CSZ).data;
+  data = grab();
+  if (!data) return null;
   bb = bboxOf(data);
   if (bb.x1 < bb.x0) return null;
   // 兜底：若仍贴边（个别路径带超长曲线），再按包围盒整体缩一次
   if (bb.x0 < MARGIN || bb.y0 < MARGIN || bb.x1 > CSZ - 1 - MARGIN || bb.y1 > CSZ - 1 - MARGIN) {
     const shrink = (CSZ - 2 * MARGIN) / Math.max(bb.x1 - bb.x0 + 1, bb.y1 - bb.y0 + 1);
     draw(fit2 * shrink, inkCx, inkCy);
-    data = g.getImageData(0, 0, CSZ, CSZ).data;
+    data = grab();
+    if (!data) return null;
     bb = bboxOf(data);
   }
   if (bb.x1 < bb.x0) return null;
   return { imgData: data, minX: bb.x0, minY: bb.y0, maxX: bb.x1, maxY: bb.y1 };
+}
+
+// 拓片型金文的显示蒙版（白色=字口笔画，透明=其余），供 touch-ui 用 CSS mask 着色；
+// 按「字:书体」缓存 dataURL，避免每次重绘都重新光栅化。
+const evoMaskUrlCache = {};
+function evoInvMaskURL(ev, key) {
+  if (key && evoMaskUrlCache[key]) return evoMaskUrlCache[key];
+  try {
+    const SZ = 256, r = rasterizeEvoGlyph(ev, SZ, 12, 0.35);
+    if (!r) return '';
+    const c = document.createElement('canvas'); c.width = c.height = SZ;
+    const x = c.getContext('2d');
+    const img = x.createImageData(SZ, SZ);
+    for (let i = 0; i < r.imgData.length; i += 4) {
+      img.data[i] = 255; img.data[i + 1] = 255; img.data[i + 2] = 255; img.data[i + 3] = r.imgData[i + 3];
+    }
+    x.putImageData(img, 0, 0);
+    const url = c.toDataURL('image/png');
+    if (key) evoMaskUrlCache[key] = url;
+    return url;
+  } catch (e) { return ''; }
 }
 
 // forAmbient=true 表示「待机巡字在换字」而非用户选字：此时不能复位待机计时，
@@ -15187,6 +15271,6 @@ function maybeShowOnboard() {
   });
 }
 </script>
-<script src="libs/touch-ui.js?v=37"></script>
+<script src="libs/touch-ui.js?v=38"></script>
 </body>
 </html>

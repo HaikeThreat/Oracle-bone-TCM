@@ -71,3 +71,13 @@
    原先单独存在的 `data/intros.json` 已被它完全覆盖，故合并删除，避免同一份数据两处维护）
 - 来源：甲骨文AI协同平台（jgwlbq.org.cn）"甲骨文合并字表"已释字数据
 - 状态：数据使用条款待与平台方核实。
+
+## 漢典生僻字兜底字体（花園明朝 HanaMinA / HanaMinB 子集）
+
+- 文件：`libs/zdic_fallback_a.woff2`（约 1KB）、`libs/zdic_fallback_b.woff2`（约 340KB）；
+  许可全文见 `libs/zdic_fallback_LICENSE.txt`
+- 来源：GlyphWiki Project 的「花園明朝」HanaMinA / HanaMinB（<https://fonts.jp/hanazono/>，
+  Debian `fonts-hanazono` 20170904 版），按 `build_zdic_text.py` 所用释义文本里系统字体
+  缺失的 1549 个生僻汉字（CJK 扩展 B 等）做子集化，字体族名改为 `ZRareHanA/B`。
+- 许可：Hanazono Font License 或 SIL Open Font License 1.1（双许可，可自由再分发与修改）。
+  仅用于汉典《康熙字典》《说文解字》等释义中的生僻字显示，浏览器在主字体缺字时才下载。
