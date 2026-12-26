@@ -427,12 +427,13 @@
   }
 
   /* ============================================================ 6. 字形选择弹层（甲骨厅） */
-  // 字库 1062 项一次全量建 DOM 会在开场动画期间造成掉帧：改为分批渲染（每批 60 项，
-  // 滚到底自动续载）+ 事件委托（只绑一个 click），打开弹层时只建首屏一小段。
+  // 字库 1062 项一次全量建 DOM 会在开场动画期间造成掉帧：改为分批渲染（每批 36 项，
+  // 滚到底自动续载）+ 事件委托（只绑一个 click），首屏先渲染 3 批（108 项）保证一定可滚动。
   var glyphGridList = [];
   var glyphGridShown = 0;
   var glyphGridQuery = null;
   var GLYPH_CHUNK = 36;
+  var GLYPH_FIRST_MIN = 108;
   function glyphOptHtml(g, cur) {
     return '<button class="tui-gopt' + (cur && cur.ch === g.ch ? ' on' : '') + '" type="button" data-ch="' + esc(g.ch) + '">' +
       '<span class="gg">' + esc(glyphCharOf(g)) + '</span><span class="gn">' + esc(g.ch) + '</span></button>';
@@ -444,13 +445,15 @@
     grid.insertAdjacentHTML('beforeend', glyphGridList.slice(glyphGridShown, end).map(function (g) { return glyphOptHtml(g, cur); }).join(''));
     glyphGridShown = end;
   }
-  // 打开后若首屏内容不足一屏（大屏上 36 项可能不够滚），补批直到能滚动加载后续
+  // 打开后若首屏可滚动余量不足 200px（或临界溢出），继续补批直到能顺畅滚动。
+  // 必须留余量：首屏测量若只超出十几像素，等甲骨字体就绪/动画结束行高收缩后又会变成不可滚动。
   function fillGlyphGridToScroll() {
+    var ov = $('tuiGlyphModal'); if (!ov || !ov.classList.contains('open')) return;
     var grid = $('tuiGlyphGrid'); if (!grid) return;
-    var pk = grid.closest ? grid.closest('.tui-picker') : null; if (!pk) return;
+    var pk = ov.querySelector('.tui-picker'); if (!pk) return;
     var guard = 0;
     while (glyphGridShown < glyphGridList.length && pk.clientHeight > 0 &&
-           pk.scrollHeight <= pk.clientHeight + 1 && guard++ < 30) appendGlyphGridChunk();
+           pk.scrollHeight < pk.clientHeight + 200 && guard++ < 60) appendGlyphGridChunk();
   }
   function syncGlyphGridSelection() {
     var grid = $('tuiGlyphGrid'); if (!grid) return;
@@ -495,6 +498,10 @@
       pickerEl.addEventListener('scroll', function () {
         if (pickerEl.scrollTop + pickerEl.clientHeight >= pickerEl.scrollHeight - 240) appendGlyphGridChunk();
       }, { passive: true });
+      // 鼠标滚轮兜底：即便某次临界状态下未产生 scroll 事件，向下滚动接近底部也主动续载
+      pickerEl.addEventListener('wheel', function (e) {
+        if (e.deltaY > 0 && pickerEl.scrollHeight - pickerEl.scrollTop - pickerEl.clientHeight < 480) appendGlyphGridChunk();
+      }, { passive: true });
     }
     var s = $('tuiGlyphSearch'); if (s) s.value = '';
     var pk = ov.querySelector('.tui-picker');
@@ -509,6 +516,15 @@
     if (pk) pk.scrollTop = 0;
     openOverlay(ov);
     fillGlyphGridToScroll();
+    // 首次打开时自定义甲骨字体可能尚未就绪、上浮动画也未结束：在字体与动画稳定后复查补批，
+    // 防止初次测得的临界溢出在布局稳定后消失、导致停在首屏批次数且滚轮划不动。
+    [80, 400, 900, 1800].forEach(function (ms) {
+      setTimeout(function () { fillGlyphGridToScroll(); }, ms);
+    });
+    if (document.fonts && document.fonts.ready && !openGlyphPicker._fontHooked) {
+      openGlyphPicker._fontHooked = true;
+      document.fonts.ready.then(function () { fillGlyphGridToScroll(); });
+    }
     // 搜索框聚焦等到开场动画走完，避免动画途中触发键盘/滚动导致卡顿
     if (s) setTimeout(function () { try { s.focus(); } catch (e) {} }, 560);
   }
@@ -531,7 +547,7 @@
     glyphGridShown = 0;
     glyphGridQuery = qq;
     if (!list.length) { grid.innerHTML = '<div class="tui-empty" style="grid-column:1/-1">未找到匹配的字形。请尝试其它关键词。</div>'; return; }
-    var end = Math.min(list.length, GLYPH_CHUNK);
+    var end = Math.min(list.length, GLYPH_FIRST_MIN);
     grid.innerHTML = list.slice(0, end).map(function (g) { return glyphOptHtml(g, cur); }).join('');
     glyphGridShown = end;
   }
