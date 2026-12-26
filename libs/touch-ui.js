@@ -404,25 +404,61 @@
   function openOverlay(ov) {
     if (!ov) return;
     if (ov._closeTimer) { clearTimeout(ov._closeTimer); ov._closeTimer = 0; }
+    ov._onClosed = null;
     ov.classList.remove('closing');
     ov.classList.add('open');
     ov.setAttribute('aria-hidden', 'false');
     updatePageState();
   }
-  function closeOverlay(ov) {
+  function closeOverlay(ov, onClosed) {
     if (!ov || !ov.classList.contains('open')) return;
     ov.classList.remove('open');
     ov.classList.add('closing');
     ov.setAttribute('aria-hidden', 'true');
     clearTimeout(ov._closeTimer);
+    ov._onClosed = (typeof onClosed === 'function') ? onClosed : null;
     ov._closeTimer = setTimeout(function () {
       ov.classList.remove('closing');
       ov._closeTimer = 0;
-    }, 190);   // 与 tuiFadeOut / tuiSink 的 .18s 动画时长对齐
+      var cb = ov._onClosed; ov._onClosed = null;
+      if (cb) { try { cb(); } catch (e) { console.warn('[tui] overlay onClosed', e); } }
+    }, 340);   // 与 tuiFadeOut .28s / tuiSink .30s 对齐并留一点余量，让退场动画走完整
     updatePageState();
   }
 
   /* ============================================================ 6. 字形选择弹层（甲骨厅） */
+  // 字库 1062 项一次全量建 DOM 会在开场动画期间造成掉帧：改为分批渲染（每批 60 项，
+  // 滚到底自动续载）+ 事件委托（只绑一个 click），打开弹层时只建首屏一小段。
+  var glyphGridList = [];
+  var glyphGridShown = 0;
+  var glyphGridQuery = null;
+  var GLYPH_CHUNK = 36;
+  function glyphOptHtml(g, cur) {
+    return '<button class="tui-gopt' + (cur && cur.ch === g.ch ? ' on' : '') + '" type="button" data-ch="' + esc(g.ch) + '">' +
+      '<span class="gg">' + esc(glyphCharOf(g)) + '</span><span class="gn">' + esc(g.ch) + '</span></button>';
+  }
+  function appendGlyphGridChunk() {
+    var grid = $('tuiGlyphGrid'); if (!grid || glyphGridShown >= glyphGridList.length) return;
+    var cur = (typeof curGlyph3D !== 'undefined' && curGlyph3D) || null;
+    var end = Math.min(glyphGridList.length, glyphGridShown + GLYPH_CHUNK);
+    grid.insertAdjacentHTML('beforeend', glyphGridList.slice(glyphGridShown, end).map(function (g) { return glyphOptHtml(g, cur); }).join(''));
+    glyphGridShown = end;
+  }
+  // 打开后若首屏内容不足一屏（大屏上 36 项可能不够滚），补批直到能滚动加载后续
+  function fillGlyphGridToScroll() {
+    var grid = $('tuiGlyphGrid'); if (!grid) return;
+    var pk = grid.closest ? grid.closest('.tui-picker') : null; if (!pk) return;
+    var guard = 0;
+    while (glyphGridShown < glyphGridList.length && pk.clientHeight > 0 &&
+           pk.scrollHeight <= pk.clientHeight + 1 && guard++ < 30) appendGlyphGridChunk();
+  }
+  function syncGlyphGridSelection() {
+    var grid = $('tuiGlyphGrid'); if (!grid) return;
+    var cur = (typeof curGlyph3D !== 'undefined' && curGlyph3D) || null;
+    grid.querySelectorAll('.tui-gopt').forEach(function (b) {
+      b.classList.toggle('on', !!(cur && b.dataset.ch === cur.ch));
+    });
+  }
   function openGlyphPicker() {
     var ov = $('tuiGlyphModal');
     if (!ov) {
@@ -439,10 +475,42 @@
         if (e.target && e.target.getAttribute && e.target.getAttribute('data-close')) closeGlyphPicker();
       });
       $('tuiGlyphSearch').addEventListener('input', function () { renderGlyphGrid(this.value); });
+      var gridEl = $('tuiGlyphGrid');
+      gridEl.addEventListener('click', function (e) {
+        var b = e.target && e.target.closest ? e.target.closest('.tui-gopt') : null;
+        if (!b || !gridEl.contains(b)) return;
+        var ch = b.dataset.ch;
+        var spec = glyphGridList.filter(function (g) { return g.ch === ch; })[0];
+        if (!spec) return;
+        // 先让弹层退场动画完整跑完，再切换字形/重绘面板 —— 否则选字时的粒子重算与
+        // 面板重绘发生在退场动画中途，会让退出看起来卡顿、不完整。
+        closeGlyphPicker(function () {
+          try {
+            // sampleGlyph3D 的包装器会统一触发面板重绘（同一帧内多次调用会合并）
+            if (typeof sampleGlyph3D === 'function') sampleGlyph3D(spec, false, true);
+          } catch (err) { console.warn('[tui] sampleGlyph3D failed', err); }
+        });
+      });
+      var pickerEl = ov.querySelector('.tui-picker');
+      pickerEl.addEventListener('scroll', function () {
+        if (pickerEl.scrollTop + pickerEl.clientHeight >= pickerEl.scrollHeight - 240) appendGlyphGridChunk();
+      }, { passive: true });
     }
-    renderGlyphGrid('');
+    var s = $('tuiGlyphSearch'); if (s) s.value = '';
+    var pk = ov.querySelector('.tui-picker');
+    var gridEl = $('tuiGlyphGrid');
+    // 上次渲染的就是默认全量列表且节点还在 → 复用现有 DOM，只同步选中态：
+    // 重建上百个字形按钮会让开场第一帧变卡（浏览器还要重新排版/光栅化字形）。
+    if (gridEl && gridEl.firstElementChild && glyphGridQuery === '') {
+      syncGlyphGridSelection();
+    } else {
+      renderGlyphGrid('');
+    }
+    if (pk) pk.scrollTop = 0;
     openOverlay(ov);
-    var s = $('tuiGlyphSearch'); if (s) setTimeout(function () { try { s.focus(); } catch (e) {} }, 60);
+    fillGlyphGridToScroll();
+    // 搜索框聚焦等到开场动画走完，避免动画途中触发键盘/滚动导致卡顿
+    if (s) setTimeout(function () { try { s.focus(); } catch (e) {} }, 560);
   }
   function renderGlyphGrid(q) {
     var grid = $('tuiGlyphGrid'); if (!grid) return;
@@ -459,24 +527,13 @@
         return (g.ch && String(g.ch).toLowerCase().indexOf(qq) >= 0) || (g.py && g.py.indexOf(qq) >= 0) || (g.intro && g.intro.indexOf(qq) >= 0) || (g.tag && g.tag.indexOf(qq) >= 0);
       });
     }
+    glyphGridList = list;
+    glyphGridShown = 0;
+    glyphGridQuery = qq;
     if (!list.length) { grid.innerHTML = '<div class="tui-empty" style="grid-column:1/-1">未找到匹配的字形。请尝试其它关键词。</div>'; return; }
-    grid.innerHTML = list.map(function (g) {
-      return '<button class="tui-gopt' + (cur && cur.ch === g.ch ? ' on' : '') + '" type="button" data-ch="' + esc(g.ch) + '">' +
-        '<span class="gg">' + esc(glyphCharOf(g)) + '</span><span class="gn">' + esc(g.ch) + '</span></button>';
-    }).join('');
-    grid.querySelectorAll('.tui-gopt').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var ch = b.dataset.ch;
-        var spec = list.filter(function (g) { return g.ch === ch; })[0];
-        if (!spec) return;
-        closeGlyphPicker();
-        try {
-          if (typeof sampleGlyph3D === 'function') sampleGlyph3D(spec, false, true);
-          else return;
-        } catch (e) { console.warn('[tui] sampleGlyph3D failed', e); }
-        setTimeout(function () { try { tuiRenderOracle(); } catch (e) {} }, 30);
-      });
-    });
+    var end = Math.min(list.length, GLYPH_CHUNK);
+    grid.innerHTML = list.slice(0, end).map(function (g) { return glyphOptHtml(g, cur); }).join('');
+    glyphGridShown = end;
   }
   function glyphCharOf(g) {
     try { return g && g.code ? String.fromCodePoint(parseInt(g.code.slice(1), 16)) : (g ? g.ch : ''); } catch (e) { return g ? g.ch : ''; }
@@ -496,7 +553,7 @@
     s.onload = function () {
       evoState = 2;
       try {
-        if (document.body.classList.contains('tui') && !document.body.classList.contains('herb-mode')) tuiRenderOracle();
+        if (document.body.classList.contains('tui') && !document.body.classList.contains('herb-mode')) scheduleOracleRender();
       } catch (e) {}
     };
     s.onerror = function () { evoState = 0; console.warn('[tui] 字形流变数据加载失败'); };
@@ -522,7 +579,7 @@
     s.onload = function () {
       zdicState = 2;
       try {
-        if (document.body.classList.contains('tui') && !document.body.classList.contains('herb-mode')) tuiRenderOracle();
+        if (document.body.classList.contains('tui') && !document.body.classList.contains('herb-mode')) scheduleOracleRender();
       } catch (e) {}
     };
     s.onerror = function () { zdicState = 3; console.warn('[tui] 汉典字书释义数据加载失败'); };
@@ -767,8 +824,8 @@
     return '<div class="tui-book"><h3>音韵方言<small>汉典</small></h3><div class="tui-zd-kv">' + body + '</div></div>' +
       '<p class="tui-zd-source">来源：汉典 zdic.net「音韵方言」；国际音标、中古音／上古音为学界拟音，仅供参考。</p>';
   }
-  function closeGlyphPicker() {
-    closeOverlay($('tuiGlyphModal'));
+  function closeGlyphPicker(onClosed) {
+    closeOverlay($('tuiGlyphModal'), onClosed);
   }
 
   /* ============================================================ 7. 甲骨厅面板 */
@@ -796,6 +853,18 @@
     if (/共\d+画|待学者详释|释义待考|暂无明确释义/.test(s)) return true;
     if (/^甲骨文·/.test(tag) && /^甲骨文『/.test(s)) return true;
     return false;
+  }
+  // 同一帧内的多次面板重绘请求合并成一次（sampleGlyph3D → showLabel 包装器会连续触发），
+  // 避免点击字形时同步重绘多遍造成掉帧/卡顿。
+  var oracleRenderRaf = 0;
+  function scheduleOracleRender() {
+    if (oracleRenderRaf) return;
+    oracleRenderRaf = requestAnimationFrame(function () {
+      oracleRenderRaf = 0;
+      try {
+        if (document.body.classList.contains('tui') && !document.body.classList.contains('herb-mode')) tuiRenderOracle();
+      } catch (e) {}
+    });
   }
   /* 右栏标签下划线的惯性滑动：欠阻尼弹簧（略有过冲与余速），
      连续点击时从当前速度/位置接着走；尊重系统的“减少动态效果”设置。 */
@@ -1690,7 +1759,7 @@
     if (typeof origShowLabel === 'function') {
       window.showLabel = function () {
         var r = origShowLabel.apply(this, arguments);
-        try { if (!document.body.classList.contains('herb-mode')) tuiRenderOracle(); } catch (e) {}
+        try { if (!document.body.classList.contains('herb-mode')) scheduleOracleRender(); } catch (e) {}
         return r;
       };
     }
@@ -1713,7 +1782,7 @@
       syncMode();
       if (!document.body.classList.contains('herb-mode')) { tuiRenderOracle(); updateCrumb(); updateDock(); }
     });
-    wrapAfter('sampleGlyph3D', function () { if (!document.body.classList.contains('herb-mode')) tuiRenderOracle(); });
+    wrapAfter('sampleGlyph3D', function () { if (!document.body.classList.contains('herb-mode')) scheduleOracleRender(); });
     wrapAfter('toggleCamera', function () { setTimeout(syncCam, 30); });
     wrapAfter('setHerb', function (name) {
       if (document.body.classList.contains('herb-mode')) return;   // 中药厅：原 setHerb → activateHerb 已由原脚本刷新
