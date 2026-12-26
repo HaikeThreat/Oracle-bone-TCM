@@ -88,6 +88,9 @@ install -m 644 "$REPO/index.html" "$SITE_ROOT/index.html"
 # 以便沿用 nginx server 级 gzip（libs/ 为压缩资源显式关闭了 gzip）。
 install -m 644 "$REPO/glyph_evolution.js" "$SITE_ROOT/glyph_evolution.js"
 
+# 甲骨厅汉典字书释义（字义/说文/康熙/音韵）：同样放站点根以走 gzip
+install -m 644 "$REPO/zdic_text.js" "$SITE_ROOT/zdic_text.js"
+
 for f in "${LIB_FILES[@]}"; do
   src="$REPO/libs/$f"
   [ -f "$src" ] || { echo "缺少 $src" >&2; exit 1; }

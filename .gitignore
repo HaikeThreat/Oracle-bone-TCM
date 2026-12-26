@@ -39,3 +39,6 @@ libs/AYJGW.ttf
 # 各书体字形源数据（build_evolution.py 的输入，约 152MB / 2.3 万个 SVG，仅本地保留）
 data/script_glyphs/
 data/script_glyphs_zdic/
+
+# 汉典字书释义抓取的原始 HTML（crawl_zdic_text.py 的输入，约 90MB，仅本地保留）
+data/zdic_text/

@@ -38,7 +38,7 @@
 <link rel="apple-touch-icon" sizes="1024x1024" href="icons/apple-touch-icon-1024-20261201.png">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon-20261201.png">
 <meta name="theme-color" content="#04060a">
-<link rel="stylesheet" href="libs/touch-ui.css?v=27">
+<link rel="stylesheet" href="libs/touch-ui.css?v=29">
 <style>
   :root { --panel: rgba(14,18,26,.78); --line: rgba(120,160,220,.25); --gold:#ffc46b; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -3051,64 +3051,154 @@ function setBadge(text, color) {
 const gcv = document.createElement('canvas'); gcv.width = gcv.height = 512;
 const gctxOpt = { willReadFrequently: true };
 
+// 当前粒子呈现的书体：oracle（甲骨）/ jinwen / zhuanshu / lishu / kaishu。
+// 由左侧「字形流变」卡片的节点点击切换；换字时 sampleGlyph3D 会回到该字的默认书体
+// （字库里的字默认甲骨，输入框退回的楷体示意字默认楷书）。
+const GLYPH_SCRIPT_LABELS = { oracle: '甲骨文', jinwen: '金文', zhuanshu: '篆书', lishu: '隶书', kaishu: '楷书' };
+const EVO_SCRIPTS = new Set(['jinwen', 'zhuanshu', 'lishu']);
+let curGlyphScript = 'oracle';
+
+// ── 流变字形（金文/篆书/隶书）SVG 路径 → 墨迹像素 ──────────────────────────
+// 与左侧卡片里 <svg> 渲染的是同一份数据：window.GLYPH_EVOLUTION[ch][script] = { v, p }。
+// 用 Path2D 画到离屏画布后，走与字体字形完全相同的「墨迹包围盒 → 粒子目标」流程，
+// 这样各书体粒子的大小、亮度、成形手感都和甲骨文一致。
+function rasterizeEvoGlyph(ev, CSZ, MARGIN, thr) {
+  if (!ev || !ev.p || !ev.p.length || typeof Path2D === 'undefined') return null;
+  const nums = String(ev.v || '0 0 400 400').trim().split(/[\s,]+/).map(Number);
+  const vx = isFinite(nums[0]) ? nums[0] : 0, vy = isFinite(nums[1]) ? nums[1] : 0;
+  const vw = (nums[2] > 0 ? nums[2] : 400), vh = (nums[3] > 0 ? nums[3] : 400);
+  let paths;
+  try { paths = ev.p.map(d => new Path2D(d)); } catch (e) { return null; }
+  const g = gcv.getContext('2d', gctxOpt);
+  const draw = (s, cx, cy) => {
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, CSZ, CSZ);
+    g.fillStyle = '#fff';
+    g.save();
+    g.translate(CSZ / 2, CSZ / 2);
+    g.scale(s, s);
+    g.translate(-cx, -cy);
+    // 每条路径单独填充（合并成一条会在笔画方向相反时互相抵销），nonzero 同 SVG 默认
+    for (const p of paths) g.fill(p, 'nonzero');
+    g.restore();
+  };
+  const bboxOf = (data) => {
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (let y = 0; y < CSZ; y++)
+      for (let x = 0; x < CSZ; x++)
+        if (data[(y * CSZ + x) * 4 + 3] / 255 > thr) {
+          if (x < x0) x0 = x; if (x > x1) x1 = x;
+          if (y < y0) y0 = y; if (y > y1) y1 = y;
+        }
+    return { x0, y0, x1, y1 };
+  };
+  // 第一遍：整个 viewBox 装进画布，量出实际墨迹范围（路径未必铺满 viewBox）
+  const fit = (CSZ - 2 * MARGIN) / Math.max(vw, vh);
+  const vbCx = vx + vw / 2, vbCy = vy + vh / 2;
+  draw(fit, vbCx, vbCy);
+  let data = g.getImageData(0, 0, CSZ, CSZ).data;
+  let bb = bboxOf(data);
+  if (bb.x1 < bb.x0) return null;
+  // 第二遍：以墨迹中心为轴放大到铺满画布（与字体分支「贴边重画」同目的：
+  // 细笔画也留出足够墨迹像素供采样）
+  const inkCx = vbCx + ((bb.x0 + bb.x1) / 2 - CSZ / 2) / fit;
+  const inkCy = vbCy + ((bb.y0 + bb.y1) / 2 - CSZ / 2) / fit;
+  const inkDim = Math.max(bb.x1 - bb.x0 + 1, bb.y1 - bb.y0 + 1);
+  const fit2 = fit * (CSZ - 2 * MARGIN) / inkDim;
+  draw(fit2, inkCx, inkCy);
+  data = g.getImageData(0, 0, CSZ, CSZ).data;
+  bb = bboxOf(data);
+  if (bb.x1 < bb.x0) return null;
+  // 兜底：若仍贴边（个别路径带超长曲线），再按包围盒整体缩一次
+  if (bb.x0 < MARGIN || bb.y0 < MARGIN || bb.x1 > CSZ - 1 - MARGIN || bb.y1 > CSZ - 1 - MARGIN) {
+    const shrink = (CSZ - 2 * MARGIN) / Math.max(bb.x1 - bb.x0 + 1, bb.y1 - bb.y0 + 1);
+    draw(fit2 * shrink, inkCx, inkCy);
+    data = g.getImageData(0, 0, CSZ, CSZ).data;
+    bb = bboxOf(data);
+  }
+  if (bb.x1 < bb.x0) return null;
+  return { imgData: data, minX: bb.x0, minY: bb.y0, maxX: bb.x1, maxY: bb.y1 };
+}
+
 // forAmbient=true 表示「待机巡字在换字」而非用户选字：此时不能复位待机计时，
 // 否则巡字换字会把待机循环自己关掉（详见函数末尾注释）。
 // skipPanel=true 表示调用方自己会用轻量路径更新列表高亮（点击条目就是如此），
 // 这里就不要再整表重建 —— 那一下 innerHTML='' 再填回是可见的，用户会感到「列表动了一下」。
-function sampleGlyph3D(spec, forAmbient, skipPanel) {
+// script：粒子要聚成的书体（oracle/jinwen/zhuanshu/lishu/kaishu）；不传按字形默认。
+function sampleGlyph3D(spec, forAmbient, skipPanel, script) {
   // 防御：spec 为 undefined 时下一行就会抛 TypeError 并让整个应用崩掉
   // （实测：查库未命中的字被误传到此处即复现）。返回 false 与「字形渲染失败」
   // 同一条错误通路，调用方能据此提示而不是白屏。
   if (!spec || !spec.ch) { console.warn('[Oracle] sampleGlyph3D 收到空 spec'); return false; }
+  const wantScript = (script && GLYPH_SCRIPT_LABELS[script]) ? script : (spec.mode === 'text' ? 'kaishu' : 'oracle');
+  if (wantScript === 'oracle' && !spec.code) { console.warn('[Oracle] 该字没有甲骨码位，无法以甲骨文聚形', spec.ch); return false; }
+  let evo = null;
+  if (EVO_SCRIPTS.has(wantScript)) {
+    const all = window.GLYPH_EVOLUTION || null;
+    evo = (all && spec.ch && all[spec.ch] && all[spec.ch][wantScript]) || null;
+    if (!evo || !evo.p || !evo.p.length) { console.warn('[Oracle] 缺少流变字形数据', spec.ch, wantScript); return false; }
+  }
+  const CSZ = 512, MAXBOX = 420, MARGIN = 24;
+  // 金文 / 篆书 / 隶书：先光栅化再改状态 —— 失败时页面保持原样，不出现
+  // 「左侧高亮换了书体、粒子却没变」的失步。
+  let evoR = null;
+  if (evo) {
+    evoR = rasterizeEvoGlyph(evo, CSZ, MARGIN, 0.35);
+    if (!evoR) { console.warn('[Oracle] 流变字形光栅化失败', spec.ch, wantScript); return false; }
+  }
   curGlyph3D = spec;                     // [修复] 更新当前字：高亮框/字名/巡字全部依赖它
+  curGlyphScript = wantScript;
   syncGlyphState(spec, true);            // 面板选中态与实际显示保持一致
   const g = gcv.getContext('2d', gctxOpt);
-  const isText = spec.mode === 'text';
-  const isOracle = !isText;
+  const isText = spec.mode === 'text' || wantScript === 'kaishu';
   const chars = [...spec.ch].slice(0, 2);
-  let drawText, family, weight;
-  if (isOracle) {
-    drawText = String.fromCodePoint(parseInt(spec.code.slice(1), 16));
-    // 防御：一个码位只对应一个字形，多字会挤在一起互相遮挡。
-    // 正常数据已保证单字，这里再截一次，避免将来数据异常时画出叠字。
-    drawText = [...drawText][0] || '';
-    family = 'OracleGlyphFont, serif'; weight = '';
-  } else {
-    // 楷体分支只取首字：本项目每次只展示一个字。
-    drawText = chars[0];
-    family = '"Songti SC","STSong","SimSun","Noto Serif SC",serif'; weight = '900 ';
-  }
-  const thr = isText ? 0.45 : 0.35, CSZ = 512, MAXBOX = 420, MARGIN = 24;
-
-  // 初估字号（TextMetrics 只作粗起点，尺寸由墨迹实测决定）
-  let fs = 380;
-  g.font = '400px ' + family;
-  const m = g.measureText(drawText);
-  const mw = (m.actualBoundingBoxLeft + m.actualBoundingBoxRight) || m.width || 400;
-  const mh = (m.actualBoundingBoxAscent || 300) + (m.actualBoundingBoxDescent || 100);
-  const estH = mh;
-  fs = Math.max(40, Math.round(400 * Math.min(MAXBOX / mw, MAXBOX / estH, 1.5)));
-
-  // 渲染 → 墨迹包围盒 → 贴边则缩小重画
+  const thr = isText ? 0.45 : 0.35;
   let minX, minY, maxX, maxY, imgData;
-  for (let attempt = 0; attempt < 4; attempt++) {
-    g.clearRect(0, 0, CSZ, CSZ);
-    g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = weight + fs + 'px ' + family;
-    g.fillText(drawText, CSZ / 2, CSZ / 2 + 4);
-    imgData = g.getImageData(0, 0, CSZ, CSZ).data;
-    minX = minY = 1e9; maxX = maxY = -1e9;
-    for (let y = 0; y < CSZ; y++)
-      for (let x = 0; x < CSZ; x++)
-        if (imgData[(y * CSZ + x) * 4 + 3] / 255 > thr) {
-          if (x < minX) minX = x; if (x > maxX) maxX = x;
-          if (y < minY) minY = y; if (y > maxY) maxY = y;
-        }
-    if (maxX < 0) break;
-    if (minX >= MARGIN && minY >= MARGIN && maxX <= CSZ - 1 - MARGIN && maxY <= CSZ - 1 - MARGIN) break;
-    fs = Math.round(fs * 0.75);
+  if (evoR) {
+    imgData = evoR.imgData; minX = evoR.minX; minY = evoR.minY; maxX = evoR.maxX; maxY = evoR.maxY;
+  } else {
+    let drawText, family, weight;
+    if (wantScript === 'oracle') {
+      drawText = String.fromCodePoint(parseInt(spec.code.slice(1), 16));
+      // 防御：一个码位只对应一个字形，多字会挤在一起互相遮挡。
+      // 正常数据已保证单字，这里再截一次，避免将来数据异常时画出叠字。
+      drawText = [...drawText][0] || '';
+      family = 'OracleGlyphFont, serif'; weight = '';
+    } else {
+      // 楷书分支只取首字：本项目每次只展示一个字。
+      drawText = chars[0];
+      family = '"Songti SC","STSong","SimSun","Noto Serif SC",serif'; weight = '900 ';
+    }
+
+    // 初估字号（TextMetrics 只作粗起点，尺寸由墨迹实测决定）
+    let fs = 380;
+    g.font = '400px ' + family;
+    const m = g.measureText(drawText);
+    const mw = (m.actualBoundingBoxLeft + m.actualBoundingBoxRight) || m.width || 400;
+    const mh = (m.actualBoundingBoxAscent || 300) + (m.actualBoundingBoxDescent || 100);
+    const estH = mh;
+    fs = Math.max(40, Math.round(400 * Math.min(MAXBOX / mw, MAXBOX / estH, 1.5)));
+
+    // 渲染 → 墨迹包围盒 → 贴边则缩小重画
+    for (let attempt = 0; attempt < 4; attempt++) {
+      g.clearRect(0, 0, CSZ, CSZ);
+      g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = weight + fs + 'px ' + family;
+      g.fillText(drawText, CSZ / 2, CSZ / 2 + 4);
+      imgData = g.getImageData(0, 0, CSZ, CSZ).data;
+      minX = minY = 1e9; maxX = maxY = -1e9;
+      for (let y = 0; y < CSZ; y++)
+        for (let x = 0; x < CSZ; x++)
+          if (imgData[(y * CSZ + x) * 4 + 3] / 255 > thr) {
+            if (x < minX) minX = x; if (x > maxX) maxX = x;
+            if (y < minY) minY = y; if (y > maxY) maxY = y;
+          }
+      if (maxX < 0) break;
+      if (minX >= MARGIN && minY >= MARGIN && maxX <= CSZ - 1 - MARGIN && maxY <= CSZ - 1 - MARGIN) break;
+      fs = Math.round(fs * 0.75);
+    }
+    if (maxX < 0) { console.warn('[Oracle] 字形渲染为空', spec); return false; }
   }
-  if (maxX < 0) { console.warn('[Oracle] 字形渲染为空', spec); return false; }
 
   // 墨迹点 → 粒子目标（3D：X/Y 按墨迹归一，Z 为薄片体积）
   const cap = P.count;
@@ -3195,7 +3285,7 @@ function sampleGlyph3D(spec, forAmbient, skipPanel) {
   }
   formedLatch = false; gatherT = 0;
   refreshColors();
-  window.__dbg3d = { ch: spec.ch, n: N, maxDim: maxDim };
+  window.__dbg3d = { ch: spec.ch, n: N, maxDim: maxDim, script: curGlyphScript };
   // 手动选字要重新计待机时间（否则用户刚点完字，待机按原倒计时立刻启动把选择顶掉）。
   // 注意：待机巡字【也走这个函数】，若在这里无条件复位，巡字换字会把待机自己关掉 ——
   // ambientIdle 归零 → ambient 变 false → ambientPhase 归零 → 又要从头等 45 秒，
@@ -3207,6 +3297,13 @@ function sampleGlyph3D(spec, forAmbient, skipPanel) {
   if (!skipPanel) refreshGlyphPanel(true);
   showLabel(spec.ch, spec.tag, false);
   return true;
+}
+
+// 切换当前字的粒子书体（甲骨 / 金文 / 篆书 / 隶书 / 楷书），由左侧「字形流变」节点点击调用。
+// 粒子位置沿用旧的（sampleGlyph3D 内继承），所以聚形/捏合状态下会直接从原字形流转过去。
+function setGlyphScript(script) {
+  if (!curGlyph3D) return false;
+  return sampleGlyph3D(curGlyph3D, false, true, script);
 }
 
 // ── Three.js 场景 ─────────────────────────────────────────────────────────
@@ -4060,10 +4157,10 @@ function updateFlightFade() {
   points.geometry.attributes.color.needsUpdate = true;
 }
 // 「· 甲骨文」这个后缀原本写死在下面，但只有甲骨文形态才成立 —— 爱心、楷体、
-// 短语都会被冠上「甲骨文」，明显不对（爱心尤其如此）。按 mode 取后缀。
+// 短语都会被冠上「甲骨文」，明显不对（爱心尤其如此）。按当前粒子书体取后缀。
 function labelSuffix(spec) {
-  if (spec && spec.mode === 'text') return ' · 楷体';
-  return ' · 甲骨文';
+  if (curGlyphScript === 'kaishu') return (spec && spec.mode === 'text') ? ' · 楷体' : ' · 楷书';
+  return ' · ' + (GLYPH_SCRIPT_LABELS[curGlyphScript] || '甲骨文');
 }
 function showLabel(ch, tag, show) {
   // 三七模式下字形层是隐藏的：若还让聚形/手势状态去写标签，
@@ -15090,6 +15187,6 @@ function maybeShowOnboard() {
   });
 }
 </script>
-<script src="libs/touch-ui.js?v=34"></script>
+<script src="libs/touch-ui.js?v=36"></script>
 </body>
 </html>

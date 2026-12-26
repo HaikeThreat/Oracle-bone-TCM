@@ -344,21 +344,59 @@ body.tui #tuiOracleLeft, body.tui #tuiOracleRight { position: fixed; z-index: 12
   text-shadow: 0 0 calc(30 * var(--t-u)) rgba(216,184,120,.35);
 }
 .tui-glyphbox .gb-glyph.modern { font-family: var(--t-serif); }
+/* 左上字形即「重新聚形」入口：按钮化后去掉 UA 样式，悬停提亮，点击有轻微脉冲反馈 */
+.tui-glyphbox .gb-glyph.gb-replay {
+  background: none; border: 0; padding: 0; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: color .2s, transform .2s;
+}
+.tui-glyphbox .gb-glyph.gb-replay:hover { color: #fff3da; transform: scale(1.04); }
+.tui-glyphbox .gb-glyph.gb-replay:focus-visible { outline: 1px solid var(--t-gold); outline-offset: calc(4 * var(--t-u)); border-radius: calc(10 * var(--t-u)); }
+@keyframes gbReplayPulse { 0% { transform: scale(1); } 35% { transform: scale(1.09); } 100% { transform: scale(1); } }
+.tui-glyphbox .gb-glyph.gb-replay.spin { animation: gbReplayPulse .6s ease; }
+@media (prefers-reduced-motion: reduce) {
+  .tui-glyphbox .gb-glyph.gb-replay { transition: none; }
+  .tui-glyphbox .gb-glyph.gb-replay.spin { animation: none; }
+}
+.tui-glyphbox .gb-glyph.evo svg {
+  width: calc(102 * var(--t-u)); height: calc(102 * var(--t-u)); display: block; overflow: visible;
+  filter: drop-shadow(0 0 calc(14 * var(--t-u)) rgba(216,184,120,.32));
+}
+.tui-glyphbox .gb-glyph.evo svg path { fill: currentColor; }
+/* 非甲骨书体方框里的《说文》简介：固定 3 行封顶，完整原文在 title 悬停提示里 */
+.tui-glyphbox .gb-meta .gb-brief {
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  font-family: var(--t-serif); font-size: calc(15 * var(--t-u)); line-height: 1.45; color: var(--t-paper2);
+}
+.tui-glyphbox .gb-meta .gb-brief-src {
+  display: block; margin-top: calc(4 * var(--t-u));
+  font-size: calc(12 * var(--t-u)); line-height: 1.35; color: var(--t-paper3); letter-spacing: .02em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .tui-glyphbox .gb-meta { min-width: 0; font-size: calc(15 * var(--t-u)); line-height: 1.55; color: var(--t-paper3); }
 .tui-glyphbox .gb-meta b { display: block; font-family: var(--t-serif); font-size: calc(21 * var(--t-u)); color: #e9d3a2; font-weight: 600; margin-bottom: calc(4 * var(--t-u)); line-height: 1.35; }
 .tui-glyphbox .gb-meta code { font-family: ui-monospace, Consolas, monospace; font-size: calc(13 * var(--t-u)); color: var(--t-paper2); letter-spacing: .04em; }
 .tui-evo { display: flex; align-items: flex-start; gap: calc(6 * var(--t-u)); flex: none; }
-.tui-evo .node { flex: 1; text-align: center; position: relative; padding-top: calc(2 * var(--t-u)); }
+.tui-evo .node {
+  flex: 1; text-align: center; position: relative; padding: calc(2 * var(--t-u)) 0 0;
+  background: none; border: 0; color: inherit; font: inherit; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.tui-evo .node:hover .g { color: #fff3da; }
+.tui-evo .node:focus-visible { outline: 1px solid var(--t-gold); outline-offset: calc(3 * var(--t-u)); border-radius: calc(8 * var(--t-u)); }
 .tui-evo .node .g {
   height: calc(54 * var(--t-u)); display: grid; place-items: center;
   font-size: calc(36 * var(--t-u)); line-height: 1; color: var(--t-paper);
   font-family: OracleGlyphFont, var(--t-serif);
+  transition: color .2s;
 }
+/* 当前书体：字形图标与文字一起变金色（放在 :hover 之后，悬停时也保持金色） */
+.tui-evo .node.cur .g { color: var(--t-gold); }
 .tui-evo .node .g.regular { font-family: var(--t-serif); }
 .tui-evo .node .g.evo svg { width: calc(50 * var(--t-u)); height: calc(50 * var(--t-u)); display: block; overflow: visible; }
 .tui-evo .node .g.evo svg path { fill: currentColor; }
 .tui-evo .node .g.none { color: var(--t-paper3); opacity: .42; font-size: calc(15 * var(--t-u)); font-family: var(--t-sans); letter-spacing: .02em; }
-.tui-evo .node .l { font-size: calc(14 * var(--t-u)); color: var(--t-paper3); margin-top: calc(4 * var(--t-u)); letter-spacing: .06em; white-space: nowrap; }
+.tui-evo .node .l { display: block; font-size: calc(14 * var(--t-u)); color: var(--t-paper3); margin-top: calc(4 * var(--t-u)); letter-spacing: .06em; white-space: nowrap; }
 .tui-evo .node.cur .l { color: var(--t-gold); }
 .tui-evo .node + .node::before {
   content: "›"; position: absolute; left: calc(-1 * var(--t-u)); top: calc(12 * var(--t-u));
@@ -367,8 +405,40 @@ body.tui #tuiOracleLeft, body.tui #tuiOracleRight { position: fixed; z-index: 12
 .tui-rows.oracle-rows { gap: calc(12 * var(--t-u)); }
 .tui-rows.oracle-rows .v { font-size: calc(18 * var(--t-u)); line-height: 1.62; color: var(--t-paper2); }
 
+/* 右栏 · 汉典字书释义（字义 / 说文 / 康熙 / 音韵） */
+.tui-zd-read { font-family: var(--t-serif); font-size: calc(18 * var(--t-u)); color: var(--t-gold);
+  font-style: italic; margin: calc(2 * var(--t-u)) 0 calc(8 * var(--t-u)); line-height: 1.4; }
+.tui-zd-read i { font-style: normal; color: var(--t-paper3); margin-left: calc(8 * var(--t-u)); font-size: calc(15 * var(--t-u)); }
+.tui-zd-defs { margin: 0; padding-left: calc(22 * var(--t-u)); display: flex; flex-direction: column; gap: calc(9 * var(--t-u)); }
+.tui-zd-defs li { font-size: calc(18 * var(--t-u)); line-height: 1.62; color: var(--t-paper2); }
+.tui-zd-defs li::marker { color: var(--t-gold); font-size: calc(15 * var(--t-u)); }
+.tui-zd-defs .d { color: var(--t-paper); }
+.tui-zd-defs .eg { display: block; font-size: calc(15 * var(--t-u)); line-height: 1.55; color: var(--t-paper3); margin-top: calc(3 * var(--t-u)); }
+.tui-zd-defs .eg b { color: var(--t-gold); font-weight: 400; margin-right: calc(5 * var(--t-u)); }
+.tui-zd-defs .cite { display: block; font-size: calc(15 * var(--t-u)); line-height: 1.55; color: #bfb5a2;
+  border-left: calc(2 * var(--t-u)) solid rgba(216,184,120,.32); padding-left: calc(10 * var(--t-u)); margin-top: calc(4 * var(--t-u)); }
+.tui-zd-defs .cite i { font-style: normal; color: var(--t-paper3); margin-left: calc(6 * var(--t-u)); }
+.tui-zd-pos { margin: calc(12 * var(--t-u)) 0 calc(7 * var(--t-u)); display: flex; align-items: center; }
+.tui-zd-pos:first-child { margin-top: 0; }
+.tui-zd-pos .badge { display: inline-grid; place-items: center; min-width: calc(30 * var(--t-u)); height: calc(30 * var(--t-u));
+  padding: 0 calc(9 * var(--t-u)); border-radius: calc(8 * var(--t-u)); background: rgba(216,184,120,.14);
+  color: var(--t-gold); font-family: var(--t-sans); font-size: calc(16 * var(--t-u)); line-height: 1; }
+.tui-zd-h { font-family: var(--t-serif); font-size: calc(19 * var(--t-u)); color: #e9d3a2;
+  margin: calc(8 * var(--t-u)) 0 calc(8 * var(--t-u)); font-weight: 600; line-height: 1.4; }
+.tui-zd-h:first-child { margin-top: 0; }
+.tui-book .tui-quote + .tui-quote { margin-top: calc(9 * var(--t-u)); }
+.tui-zd-para { font-family: var(--t-serif); font-size: calc(18 * var(--t-u)); line-height: 1.7; color: #ddd4c2; margin-bottom: calc(10 * var(--t-u)); }
+.tui-zd-para:last-child { margin-bottom: 0; }
+.tui-zd-ref { font-family: var(--t-sans); font-size: calc(15 * var(--t-u)); line-height: 1.55; color: var(--t-paper3); margin-bottom: calc(8 * var(--t-u)); }
+.tui-zd-kv { display: grid; grid-template-columns: calc(90 * var(--t-u)) 1fr; column-gap: calc(12 * var(--t-u));
+  row-gap: calc(9 * var(--t-u)); font-size: calc(17 * var(--t-u)); line-height: 1.55; }
+.tui-zd-kv .k { color: var(--t-gold); font-family: var(--t-sans); }
+.tui-zd-kv .v { color: var(--t-paper); font-family: var(--t-serif); word-break: break-word; }
+.tui-zd-source { margin-top: calc(2 * var(--t-u)); font-size: calc(14 * var(--t-u)); line-height: 1.55; color: var(--t-paper3); padding: 0 calc(4 * var(--t-u)); }
+
 /* 右栏 · 本草证据 */
 .tui-tabs {
+  position: relative;
   display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: calc(6 * var(--t-u));
   margin: calc(2 * var(--t-u)) 0 calc(18 * var(--t-u)); border-bottom: 1px solid var(--t-line); flex: none;
 }
@@ -380,9 +450,11 @@ body.tui #tuiOracleLeft, body.tui #tuiOracleRight { position: fixed; z-index: 12
 }
 .tui-tab:hover { color: #ead9b4; }
 .tui-tab.on { color: var(--t-gold); }
-.tui-tab.on::after {
-  content: ""; position: absolute; left: calc(24 * var(--t-u)); right: calc(24 * var(--t-u)); bottom: -1px;
-  height: calc(3 * var(--t-u)); border-radius: 2px; background: var(--t-gold);
+/* 标签下划线：单一滑块，由 JS 弹簧动画在标签间带惯性地滑动（不再每个标签各自 ::after 瞬移） */
+.tui-tab-ink {
+  position: absolute; left: 0; bottom: -1px; height: calc(3 * var(--t-u)); border-radius: 2px;
+  background: var(--t-gold); pointer-events: none; will-change: transform, width;
+  transform: translate3d(0, 0, 0);
 }
 .tui-scroll {
   flex: 0 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column;
@@ -510,6 +582,9 @@ body.tui:not(.herb-mode) #tuiOracleRight {
   height: auto;
   max-height: calc(100vh - 150px);
 }
+/* 右栏内容（汉典释义）较长，封顶略收一点，避免卡片拉得比左栏长太多；
+   长内容照常在 .tui-scroll 内滚动 */
+body.tui:not(.herb-mode) #tuiOracleRight { max-height: calc(100vh - 210px); }
 
 /* 进入部位特写 / 二级页时收起 dock 与顶栏 */
 body.tui.part-open #tuiDock,

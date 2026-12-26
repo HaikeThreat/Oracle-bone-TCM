@@ -203,7 +203,7 @@
   }
 
   /* ============================================================ 4. 右侧本草证据 */
-  var tabState = { herb: '古籍', oracle: '卜辞' };
+  var tabState = { herb: '古籍', oracle: '字义' };
   function booksOf(herb) {
     var lit = (typeof HERB_LITERATURE !== 'undefined' && HERB_LITERATURE[herb]) || null;
     if (!lit) return [];
@@ -506,21 +506,266 @@
     var all = window.GLYPH_EVOLUTION || null;
     return (all && ch && all[ch]) || null;
   }
+  /* ---------------------------------------------------- 汉典字书释义（按需加载）
+     zdic_text.js（站点根目录）由 build_zdic_text.py 从 crawl_zdic_text.py 抓取的
+     汉典页面解析生成：基本解释 / 详细解释 / 说文解字 / 康熙字典 / 音韵方言。
+     与字形流变数据一样，只在甲骨厅加载；加载完成后自动重绘当前字的面板。 */
+  var zdicState = 0;   // 0 未开始 · 1 加载中 · 2 已就绪 · 3 加载失败
+  function ensureZdicText() {
+    if (window.GLYPH_ZDIC) { zdicState = 2; return; }
+    if (zdicState === 1 || zdicState === 2) return;
+    if (zdicState === 3) return;   // 失败后不在每次重绘时反复重试；刷新页面可再试
+    zdicState = 1;
+    var s = document.createElement('script');
+    s.src = 'zdic_text.js?v=1';
+    s.async = true;
+    s.onload = function () {
+      zdicState = 2;
+      try {
+        if (document.body.classList.contains('tui') && !document.body.classList.contains('herb-mode')) tuiRenderOracle();
+      } catch (e) {}
+    };
+    s.onerror = function () { zdicState = 3; console.warn('[tui] 汉典字书释义数据加载失败'); };
+    (document.head || document.body).appendChild(s);
+  }
+  function zdicData(ch) {
+    var all = window.GLYPH_ZDIC || null;
+    return (all && ch && all[ch]) || null;
+  }
+  function zdicLoadingHtml() {
+    if (window.GLYPH_ZDIC) return null;
+    if (zdicState === 0) ensureZdicText();
+    if (zdicState === 3) return '<div class="tui-empty">汉典字书释义数据加载失败，请刷新页面重试。</div>';
+    return '<div class="tui-empty">正在载入汉典字书释义…</div>';
+  }
+  function zdicMissingHtml(g) {
+    var load = zdicLoadingHtml(); if (load) return load;
+    return '<div class="tui-empty">暂无「' + esc(g.ch) + '」的汉典字书释义（字书数据仅收录项目字形库中的字）。</div>';
+  }
+  function zdicSectionHtml(g, d, section) {
+    var load = zdicLoadingHtml(); if (load) return load;
+    return '<div class="tui-empty">汉典「' + esc(g.ch) + '」页未收' + esc(section) + '内容。</div>';
+  }
+  function curScript() {
+    try { return (typeof curGlyphScript !== 'undefined' && curGlyphScript) || 'oracle'; } catch (e) { return 'oracle'; }
+  }
   function evoNodeHtml(ch, key, label) {
     var ev = evoData(ch) && evoData(ch)[key];
     if (!ev || !ev.p || !ev.p.length) return '';
+    var cur = curScript() === key;
     var paths = ev.p.map(function (d) { return '<path d="' + esc(d) + '"/>'; }).join('');
-    return '<div class="node"><div class="g evo"><svg viewBox="' + esc(ev.v || '0 0 400 400') + '" aria-hidden="true" focusable="false">' + paths + '</svg></div><div class="l">' + esc(label) + '</div></div>';
+    return '<button type="button" class="node' + (cur ? ' cur' : '') + '" data-script="' + key + '" title="点击：粒子聚形为' + esc(label) + '">' +
+      '<span class="g evo"><svg viewBox="' + esc(ev.v || '0 0 400 400') + '" aria-hidden="true" focusable="false">' + paths + '</svg></span>' +
+      '<span class="l">' + esc(label) + '</span></button>';
   }
   function evoAxisHtml(g, rec) {
     var ch = g && g.ch ? g.ch : '';
+    var cur = curScript();
     var html = '';
-    if (rec) html += '<div class="node cur"><div class="g">' + esc(glyphCharOf(g)) + '</div><div class="l">甲骨</div></div>';
+    if (rec) html += '<button type="button" class="node' + (cur === 'oracle' ? ' cur' : '') + '" data-script="oracle" title="点击：粒子聚形为甲骨文"><span class="g">' + esc(glyphCharOf(g)) + '</span><span class="l">甲骨</span></button>';
     html += evoNodeHtml(ch, 'jinwen', '金文');
     html += evoNodeHtml(ch, 'zhuanshu', '篆书');
     html += evoNodeHtml(ch, 'lishu', '隶书');
-    html += '<div class="node"><div class="g regular">' + esc(ch) + '</div><div class="l">楷书</div></div>';
+    html += '<button type="button" class="node' + (cur === 'kaishu' ? ' cur' : '') + '" data-script="kaishu" title="点击：粒子聚形为楷书"><span class="g regular">' + esc(ch) + '</span><span class="l">楷书</span></button>';
     return '<div class="tui-evo">' + html + '</div>';
+  }
+  // 非甲骨书体的方框简介：优先取《说文解字》本条（与「说文」Tab 同一份数据），
+  // 没有说文条目时退回汉典本义 / 基本解释；都取不到才退回来源说明。
+  function shuowenBrief(zd) {
+    if (!zd) return null;
+    var sw = zd.sw || [];
+    for (var i = 0; i < sw.length; i++) {
+      var b = sw[i], h = b.h || '';
+      if (h.indexOf('说文解字') === 0 && h.indexOf('说文解字注') !== 0 && b.p && b.p.length) {
+        var full = b.p.join(' ');
+        var m = full.match(/^[^。]*。[^。]*。/);
+        var q = m ? m[0] : (full.length > 42 ? full.slice(0, 42) + '…' : full);
+        var loc = '';
+        var hm = h.match(/【([^】]+)】.*【([^】]+)】/);
+        if (hm) loc = hm[1] + ' · ' + hm[2];
+        return { q: q.trim(), full: full, src: '《说文》' + (loc ? ' · ' + loc : '') };
+      }
+    }
+    if (zd.ety) return { q: zd.ety, full: zd.ety, src: '汉典 · 详细解释' };
+    if (zd.jb && zd.jb[0] && zd.jb[0].i && zd.jb[0].i[0]) {
+      var d = zd.jb[0].i[0][0] || '';
+      if (d) return { q: d, full: d, src: '汉典 · 基本解释' };
+    }
+    return null;
+  }
+  function briefMetaHtml(title, brief, fallback) {
+    if (brief) {
+      return '<b>' + esc(title) + '</b>' +
+        '<span class="gb-brief" title="' + esc(brief.full) + '">' + esc(brief.q) + '</span>' +
+        '<small class="gb-brief-src">' + esc(brief.src) + '</small>';
+    }
+    return '<b>' + esc(title) + '</b>' + esc(fallback || '取自字形流变资料');
+  }
+  // 左上字形方框：随当前粒子书体切换显示的字形（甲骨 / 金文 / 篆书 / 隶书 / 楷书）
+  function glyphBoxHtml(g, rec, isText, zd) {
+    var sc = curScript();
+    var labels = { jinwen: '金文', zhuanshu: '篆书', lishu: '隶书' };
+    if (labels[sc]) {
+      var ev = evoData(g.ch) && evoData(g.ch)[sc];
+      if (ev && ev.p && ev.p.length) {
+        var paths = ev.p.map(function (d) { return '<path d="' + esc(d) + '"/>'; }).join('');
+        return '<div class="tui-glyphbox"><button type="button" class="gb-glyph evo gb-replay" title="点击重新聚形" aria-label="重新聚形"><svg viewBox="' + esc(ev.v || '0 0 400 400') + '" aria-hidden="true" focusable="false">' + paths + '</svg></button>' +
+          '<div class="gb-meta">' + briefMetaHtml(labels[sc] + '字形', shuowenBrief(zd)) + '</div></div>';
+      }
+    }
+    if (sc === 'kaishu') {
+      var kch = [...String(g.ch || '')][0] || '';
+      var kMeta = isText
+        ? '<b>未见可靠甲骨著录</b>现代楷书示意<br>非商代甲骨字形'
+        : briefMetaHtml('楷书字形', shuowenBrief(zd));
+      return '<div class="tui-glyphbox"><button type="button" class="gb-glyph modern gb-replay" title="点击重新聚形" aria-label="重新聚形">' + esc(isText ? g.ch : kch) + '</button>' +
+        '<div class="gb-meta">' + kMeta + '</div></div>';
+    }
+    // 甲骨字形：与其它书体统一，方框里显示《说文》本条（不再显示码位/待核校那几行）
+    if (!isText) {
+      return '<div class="tui-glyphbox"><button type="button" class="gb-glyph gb-replay' + (rec ? '' : ' modern') + '" title="点击重新聚形" aria-label="重新聚形">' +
+        esc(rec ? glyphCharOf(g) : g.ch) + '</button>' +
+        '<div class="gb-meta">' + briefMetaHtml('甲骨字形', shuowenBrief(zd), '字形取自项目字库') + '</div></div>';
+    }
+    // 楷体示意字（字库未收）：没有甲骨字形与说文条目，保留如实说明
+    return '<div class="tui-glyphbox"><button type="button" class="gb-glyph modern gb-replay" title="点击重新聚形" aria-label="重新聚形">' + esc(g.ch) + '</button>' +
+      '<div class="gb-meta"><b>未见可靠甲骨著录</b>现代楷书示意<br>非商代甲骨字形</div></div>';
+  }
+  // 点击流变书体节点：粒子目标换成该书的字形并立刻聚形一次（与「重新聚形」同一节奏）
+  function pickGlyphScript(script) {
+    var ok = false;
+    try { ok = (typeof setGlyphScript === 'function') ? setGlyphScript(script) : false; } catch (e) { console.warn('[tui] setGlyphScript failed', e); }
+    if (!ok) { toast('该字形暂时无法聚形'); return; }
+    try { tuiReplayGather(); } catch (e) {}
+  }
+
+  /* ---------------------------------------------------- 汉典字书释义渲染（右栏） */
+  function zdicReadHtml(rd, multi) {
+    if (!(multi || rd.py || rd.zy)) return '';
+    return '<p class="tui-zd-read">' + esc(rd.py || '') + (rd.zy ? ' <i>' + esc(rd.zy) + '</i>' : '') + '</p>';
+  }
+  function zdicYiyiHtml(g) {
+    var d = zdicData(g.ch);
+    if (!d) return zdicMissingHtml(g);
+    var h = '';
+    if (d.jb && d.jb.length) {
+      h += '<div class="tui-book"><h3>基本解释<small>汉典</small></h3>';
+      d.jb.forEach(function (rd) {
+        h += zdicReadHtml(rd, d.jb.length > 1);
+        h += '<ol class="tui-zd-defs">' + (rd.i || []).map(function (it) {
+          var s = '<li><span class="d">' + esc(it[0] || '') + '</span>';
+          if (it[1]) s += '<span class="eg"><b>例</b>' + esc(it[1]) + '</span>';
+          return s + '</li>';
+        }).join('') + '</ol>';
+      });
+      h += '</div>';
+    }
+    if (d.xx && d.xx.length) {
+      h += '<div class="tui-book"><h3>详细解释<small>本义 · 书证</small></h3>';
+      d.xx.forEach(function (rd) {
+        h += zdicReadHtml(rd, d.xx.length > 1);
+        (rd.p || []).forEach(function (pos) {
+          if (pos.p) h += '<div class="tui-zd-pos"><span class="badge">' + esc(pos.p) + '</span></div>';
+          h += '<ol class="tui-zd-defs">' + (pos.i || []).map(function (it) {
+            var s = '<li>' + (it.d ? '<span class="d">' + esc(it.d) + '</span>' : '');
+            (it.c || []).forEach(function (c) {
+              s += '<span class="cite">' + esc(c[0] || '') + (c[1] ? ' —— ' + esc(c[1]) : '') +
+                (c[2] ? ' <i>' + esc(c[2]) + '</i>' : '') + '</span>';
+            });
+            if (it.e) s += '<span class="eg"><b>例</b>' + esc(it.e) + '</span>';
+            return s + '</li>';
+          }).join('') + '</ol>';
+        });
+      });
+      h += '</div>';
+    }
+    if (!h) return zdicSectionHtml(g, d, '字义');
+    h += '<p class="tui-zd-source">来源：汉典 zdic.net「基本解释 / 详细解释」。释义为字书汇编，具体以原书为准。</p>';
+    return h;
+  }
+  function zdicShuowenHtml(g) {
+    var d = zdicData(g.ch);
+    if (!d) return zdicMissingHtml(g);
+    if (!d.sw || !d.sw.length) return zdicSectionHtml(g, d, '说文解字');
+    var notes = [], sw = [], dz = [];
+    d.sw.forEach(function (b) {
+      if (!b.h) notes.push(b);
+      else if (b.h.indexOf('说文解字注') === 0) dz.push(b);
+      else sw.push(b);
+    });
+    var h = '';
+    // 字形信息（汉典头部：部首/笔画/Unicode/结构/字形分析）放在「说文」Tab 开头
+    var m = d.m || {};
+    var mRows = [];
+    var bits = [];
+    if (m.bs) bits.push(m.bs + '部');
+    if (m.bw !== undefined && m.bw !== '' && m.bw !== '0') bits.push('部外 ' + m.bw + ' 画');
+    if (m.zb) bits.push('总笔画 ' + m.zb);
+    if (m.uni) bits.push(m.uni);
+    if (bits.length) mRows.push(['部首笔画', bits.join(' · ')]);
+    if (m.jg) mRows.push(['字形结构', m.jg]);
+    if (m.fx) mRows.push(['字形分析', m.fx]);
+    if (mRows.length) {
+      h += '<div class="tui-book"><h3>字形分析<small>汉典</small></h3><div class="tui-zd-kv">' +
+        mRows.map(function (r) { return '<div class="k">' + esc(r[0]) + '</div><div class="v">' + esc(r[1]) + '</div>'; }).join('') +
+        '</div></div>';
+    }
+    notes.forEach(function (b) {
+      (b.p || []).forEach(function (p) { h += '<p class="tui-src">' + esc(p) + '</p>'; });
+    });
+    function blkList(list, title) {
+      var s = '';
+      list.forEach(function (b) {
+        if (b.h && b.h !== title) s += '<h4 class="tui-zd-h">' + esc(b.h) + '</h4>';
+        (b.p || []).forEach(function (p) { s += '<p class="tui-quote">' + esc(p) + '</p>'; });
+      });
+      return s;
+    }
+    if (sw.length) {
+      h += '<div class="tui-book"><h3>说文解字<small>东汉 · 许慎</small></h3>' + blkList(sw, '说文解字') + '</div>';
+    }
+    if (dz.length) {
+      h += '<div class="tui-book"><h3>说文解字注<small>清 · 段玉裁</small></h3>' + blkList(dz, '说文解字注') + '</div>';
+    }
+    if (!h) return zdicSectionHtml(g, d, '说文解字');
+    h += '<div class="tui-notice calm"><b>说明：</b>《说文解字》分析的是小篆字形，段注为清代学者的引申考证，不能直接等同于甲骨文字形。</div>';
+    h += '<p class="tui-zd-source">来源：汉典 zdic.net「说文解字」；以原书为准。</p>';
+    return h;
+  }
+  function zdicKangxiHtml(g) {
+    var d = zdicData(g.ch);
+    if (!d) return zdicMissingHtml(g);
+    if (!d.kx || !d.kx.length) return zdicSectionHtml(g, d, '康熙字典');
+    var h = '';
+    d.kx.forEach(function (b) {
+      var hasP = b.p && b.p.length;
+      if (b.r && /^[（(].*未收录/.test(b.r) && !hasP) {
+        h += '<p class="tui-src">' + esc(b.r) + '</p>';
+        return;
+      }
+      if (!b.r && !hasP) return;
+      h += '<div class="tui-book"><h3>康熙字典<small>清 · 张玉书等</small></h3>';
+      if (b.r) h += '<p class="tui-zd-ref">' + esc(b.r) + '</p>';
+      (b.p || []).forEach(function (p) { h += '<p class="tui-zd-para">' + esc(p) + '</p>'; });
+      h += '</div>';
+    });
+    if (!h) return zdicSectionHtml(g, d, '康熙字典');
+    h += '<p class="tui-zd-source">来源：汉典 zdic.net「康熙字典」；以原书为准。</p>';
+    return h;
+  }
+  function zdicYinyunHtml(g) {
+    var d = zdicData(g.ch);
+    if (!d) return zdicMissingHtml(g);
+    if (!d.yy || !d.yy.length) return zdicSectionHtml(g, d, '音韵方言');
+    var rows = [];
+    if (d.m && d.m.py) rows.push(['拼音', d.m.py]);
+    if (d.m && d.m.zy) rows.push(['注音', d.m.zy]);
+    d.yy.forEach(function (r) { rows.push(r); });
+    var body = rows.map(function (r) {
+      return '<div class="k">' + esc(r[0]) + '</div><div class="v">' + esc(r[1]) + '</div>';
+    }).join('');
+    return '<div class="tui-book"><h3>音韵方言<small>汉典</small></h3><div class="tui-zd-kv">' + body + '</div></div>' +
+      '<p class="tui-zd-source">来源：汉典 zdic.net「音韵方言」；国际音标、中古音／上古音为学界拟音，仅供参考。</p>';
   }
   function closeGlyphPicker() {
     closeOverlay($('tuiGlyphModal'));
@@ -532,76 +777,75 @@
     var l = document.createElement('aside');
     l.id = 'tuiOracleLeft'; l.className = 'tui-panel tui-left'; l.setAttribute('aria-label', '字形档案');
     var r = document.createElement('aside');
-    r.id = 'tuiOracleRight'; r.className = 'tui-panel tui-right'; r.setAttribute('aria-label', '甲骨证据');
+    r.id = 'tuiOracleRight'; r.className = 'tui-panel tui-right'; r.setAttribute('aria-label', '字书证据');
     document.body.appendChild(l); document.body.appendChild(r);
   }
-  function oracleHerbLinks(ch) {
-    var rels = [];
-    try {
-      for (var id in HERB_ORACLE_INFO) {
-        if (!Object.prototype.hasOwnProperty.call(HERB_ORACLE_INFO, id)) continue;
-        var info = HERB_ORACLE_INFO[id];
-        if (String(info.name || '').indexOf(ch) >= 0) {
-          var story = (HERB_GLYPH_STORY[id] || {})[ch] || null;
-          rels.push({ id: id, name: info.name, story: story, isRecorded: !/现代字标示|未收/.test(info.note || '') });
-        }
-      }
-    } catch (e) {}
-    return rels;
-  }
   function oracleTabHtml(g, tab) {
-    var isText = g && g.mode === 'text';
-    if (tab === '卜辞') {
-      return '<div class="tui-book"><h3>卜辞释文</h3>' +
-        '<p class="tui-src">本项目字形库未录入该字的卜辞原文、断代与《甲骨文合集》等著录编号；此处不生成或推演卜辞。</p></div>' +
-        (g.intro ? '<div class="tui-book"><h3>释形</h3><p class="tui-quote">' + esc(g.intro) + '</p>' +
-          (g.tag ? '<p class="tui-src">标签：' + esc(g.tag) + '</p>' : '') + '</div>' : '<div class="tui-empty">本字库未附该字的释读说明。</div>') +
-        '<div class="tui-notice calm"><b>说明：</b>释读为项目字库所载科普说明；未录入的卜辞与考证结论不在此处臆补。</div>';
-    }
-    if (tab === '造字') {
-      return '<div class="tui-book"><h3>演示说明<small>About</small></h3>' +
-        '<p class="tui-src">当前为现有「粒子聚形」动画：由散开的星尘汇聚为字形，再随气体散开。项目尚未录入象形／形声／假借的分镜脚本，此处不冒充文字学定论。</p></div>' +
-        '<div class="tui-notice calm"><b>学术口径：</b>金文、篆书、隶书等后世字形仅作演变节点，不能倒推为商代甲骨字形。</div>' +
-        '<button class="tui-cta" id="tuiReplayGlyph" type="button"><span>重新聚形</span><span class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20.52 13.2 A8.6 8.6 0 1 1 19.29 7.44"/><path d="M20.52 3.8 V8.3 H15.1"/></svg></span></button>';
-    }
-    if (tab === '药字') {
-      if (isText) return '<div class="tui-empty">该字为楷体示意，未见可靠甲骨著录，不作药字关联与字形溯源。</div>';
-      var rels = oracleHerbLinks(g.ch);
-      var html = '<p class="tui-lead">字与药名的关联仅说明「药名用字」的字形来源，不等于该药在商代已入药。</p>';
-      if (rels.length) {
-        html += rels.map(function (r) {
-          return '<div class="tui-book"><h3>' + esc(r.name) + ' · 「' + esc(g.ch) + '」<span>证据等级 D</span></h3>' +
-            '<p class="tui-quote">' + esc(r.story ? (r.story.title + '：' + r.story.text) : '该字见于药名写法，仅作古文字字形展示。') + '</p>' +
-            '<p class="tui-src">D · 暂无直接证据：未见与药效直接相关的甲骨卜辞记载，不作牵强附会。</p>' +
-            '<button class="tui-link" type="button" data-herb-link="' + r.id + '">查看本草 · ' + esc(r.name) + ' →</button></div>';
-        }).join('');
-      } else {
-        html += '<div class="tui-book"><h3>药字关联<small>暂无</small></h3><p class="tui-src">当前字尚未与四味展项药材建立药名用字关联；证据等级 D · 暂无直接证据。</p></div>';
-      }
-      html += '<div class="tui-notice calm"><b>证据等级：</b>A 甲骨直接相关 · B 字形／器物相关 · C 后世文献关联 · D 暂无直接证据。</div>';
-      return html;
-    }
-    if (tab === '考证') {
-      var ev = evoData(g.ch);
-      var evLabels = [];
-      if (ev && ev.jinwen) evLabels.push('金文');
-      if (ev && ev.zhuanshu) evLabels.push('篆书');
-      if (ev && ev.lishu) evLabels.push('隶书');
-      var evoText = evLabels.length
-        ? evLabels.join('、') + '字形（字形流变资料）仅作演变节点，不能倒推为商代甲骨字形'
-        : (isText ? '楷体示意字，暂无后世书体流变资料' : '本字暂无金文、篆书、隶书流变字形');
-      var rows = [
-        ['字形编码', 'Unicode 码位', g.code || '—'],
-        ['字形来源', 'Source', '项目内置甲骨文字形库（ORACLE_GLYPHS_INLINE）'],
-        ['释读标签', 'Tag', g.tag || '—'],
-        ['断代 / 著录', 'Period / Catalog', '未录入（待据权威著录核校）'],
-        ['后世演变', 'Evolution', evoText]
-      ];
-      return '<div class="tui-book"><h3>考证信息<small>Verification</small></h3><div class="tui-src" style="line-height:1.9">' +
-        rows.map(function (r) { return '<b style="color:#d8b878;font-weight:400">' + r[0] + '</b>　' + esc(r[2]); }).join('<br>') + '</div></div>' +
-        '<div class="tui-notice calm"><b>免责：</b>本页为科普展示，未录入的卜辞、断代与著录信息不作定论；字形释读以权威文字学资料为准。</div>';
-    }
+    if (tab === '字义') return zdicYiyiHtml(g);
+    if (tab === '说文') return zdicShuowenHtml(g);
+    if (tab === '康熙') return zdicKangxiHtml(g);
+    if (tab === '音韵') return zdicYinyunHtml(g);
     return '';
+  }
+  // 字库条目的自动占位文案（「甲骨文『X』，共 N 画。字形释义待学者详释。」等）
+  // 这类条目改用汉典的字形本义 / 基本解释补位，不再展示占位句。
+  function autoIntro(g) {
+    var s = String((g && g.intro) || '').trim();
+    var tag = String((g && g.tag) || '');
+    if (!s) return true;
+    if (/共\d+画|待学者详释|释义待考|暂无明确释义/.test(s)) return true;
+    if (/^甲骨文·/.test(tag) && /^甲骨文『/.test(s)) return true;
+    return false;
+  }
+  /* 右栏标签下划线的惯性滑动：欠阻尼弹簧（略有过冲与余速），
+     连续点击时从当前速度/位置接着走；尊重系统的“减少动态效果”设置。 */
+  var tabInkRaf = 0;
+  function tabInkGeom(ink, btn) {
+    var hr = ink.parentNode.getBoundingClientRect(), br = btn.getBoundingClientRect();
+    var inset = br.height * 24 / 64;   // 与原 ::after 的 left/right: 24u 一致（标签高 64u）
+    return { x: br.left - hr.left + inset, w: Math.max(0, br.width - inset * 2) };
+  }
+  function tabInkApply(ink, x, w) {
+    ink.style.width = w.toFixed(2) + 'px';
+    ink.style.transform = 'translate3d(' + x.toFixed(2) + 'px,0,0)';
+  }
+  function placeTabInk(ink, btn) {
+    if (!ink || !btn) return;
+    if (tabInkRaf) { cancelAnimationFrame(tabInkRaf); tabInkRaf = 0; }
+    var t = tabInkGeom(ink, btn);
+    ink._x = t.x; ink._w = t.w; ink._vx = 0; ink._vw = 0;
+    ink._tx = t.x; ink._tw = t.w;
+    tabInkApply(ink, t.x, t.w);
+  }
+  function slideTabInk(ink, btn) {
+    if (!ink || !btn) return;
+    var t = tabInkGeom(ink, btn);
+    if ((window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) || typeof ink._x !== 'number') {
+      placeTabInk(ink, btn); return;
+    }
+    ink._tx = t.x; ink._tw = t.w;
+    if (tabInkRaf) cancelAnimationFrame(tabInkRaf);
+    var last = performance.now();
+    var k = 180, c = 17.5;
+    var step = function (now) {
+      var dt = Math.min(0.032, Math.max(0.001, (now - last) / 1000));
+      last = now;
+      var n = Math.max(1, Math.ceil(dt * 120)), h = dt / n;   // 固定子步，帧率不同手感一致
+      for (var i = 0; i < n; i++) {
+        ink._vx += (-k * (ink._x - ink._tx) - c * ink._vx) * h;
+        ink._vw += (-k * (ink._w - ink._tw) - c * ink._vw) * h;
+        ink._x += ink._vx * h; ink._w += ink._vw * h;
+      }
+      tabInkApply(ink, ink._x, ink._w);
+      if (Math.abs(ink._x - ink._tx) < 0.12 && Math.abs(ink._vx) < 0.5 &&
+          Math.abs(ink._w - ink._tw) < 0.12 && Math.abs(ink._vw) < 0.5) {
+        ink._x = ink._tx; ink._w = ink._tw; ink._vx = 0; ink._vw = 0;
+        tabInkApply(ink, ink._tx, ink._tw);
+        tabInkRaf = 0; return;
+      }
+      tabInkRaf = requestAnimationFrame(step);
+    };
+    tabInkRaf = requestAnimationFrame(step);
   }
   function tuiRenderOracle() {
     if (!document.body.classList.contains('tui')) return;
@@ -615,60 +859,92 @@
     var left = $('tuiOracleLeft'), right = $('tuiOracleRight');
     if (!left || !right) return;
     var rec = !isText && g.code;
+    var zd = zdicData(g.ch);
+    if (!zd) zdicLoadingHtml();   // 未加载时触发按需加载；加载完自动重绘
+    var py = (zd && zd.m && zd.m.py) ? zd.m.py : (g.py || '');
+    var tagGood = g.tag && !/^甲骨文·/.test(g.tag);
+    // 释形：67 个精选字的项目人工润色说明保留；其余字优先改用汉典的「字形本义」
+    // （详细解释开头的构形/本义注）或「基本解释」首条，不再展示「共 N 画」占位句。
+    var rawIntro = String(g.intro || '').trim();
+    var shixingKey = '释形', shixingTxt = '', shixingSub = '';
+    if (g.curated && rawIntro) {
+      shixingTxt = rawIntro;
+    } else if (isText) {
+      shixingKey = '释形'; shixingTxt = '该字为楷体示意，未收录甲骨字形档案。';
+    } else if (zd && zd.ety) {
+      shixingKey = '本义'; shixingTxt = zd.ety; shixingSub = '据汉典 zdic.net「详细解释」';
+    } else if (zd && zd.jb && zd.jb[0] && zd.jb[0].i && zd.jb[0].i[0]) {
+      shixingKey = '字义'; shixingTxt = zd.jb[0].i[0][0] || ''; shixingSub = '据汉典 zdic.net「基本解释」';
+    } else if (!window.GLYPH_ZDIC && zdicState !== 3) {
+      shixingTxt = rawIntro && !autoIntro(g) ? rawIntro : '正在载入汉典字书释义…';
+    } else if (rawIntro && !autoIntro(g)) {
+      shixingTxt = rawIntro;
+    } else if (window.GLYPH_ZDIC) {
+      shixingKey = '字义'; shixingTxt = '汉典该字页未附可读释义。';
+    } else {
+      shixingKey = '字义'; shixingTxt = '汉典字书释义加载失败。';
+    }
     var notices = isText
       ? '<div class="tui-notice"><b>未见可靠甲骨著录：</b>当前显示的是楷体字形，不能作为商代甲骨字形使用。</div>'
       : '<div class="tui-notice calm"><b>学术口径：</b>未录入的字不作甲骨展示；金文、篆书、隶书等后世字形只作演变节点，不能倒推为商代甲骨字形。</div>';
     left.innerHTML =
       '<div class="tui-eyebrow"><span class="cn">字形档案</span><span class="en">GLYPH PROFILE</span></div>' +
       '<h1 class="tui-h1">' + esc(g.ch) + '</h1>' +
-      '<div class="tui-pinyin">' + esc(g.py || '') + (en ? (g.py ? ' · ' + esc(en) : esc(en)) : '') + '</div>' +
-      '<div class="tui-chips"><span class="tui-chip">' + (isText ? '楷体示意' : '甲骨文已收录') + '</span>' + (g.tag ? '<span class="tui-chip">' + esc(g.tag) + '</span>' : '') + '</div>' +
-      '<div class="tui-glyphbox"><div class="gb-glyph' + (isText || !rec ? ' modern' : '') + '">' + esc(isText || !rec ? g.ch : glyphCharOf(g)) + '</div>' +
-        '<div class="gb-meta"><b>' + esc(isText ? '未见可靠甲骨著录' : '甲骨字形') + '</b>' +
-        (g.code ? '字库码位 <code>' + esc(g.code) + '</code><br>' : '') +
-        '字形取自项目字库<br>断代与著录待核校</div></div>' +
+      '<div class="tui-pinyin">' + esc(py || '') + (en ? (py ? ' · ' + esc(en) : esc(en)) : '') + '</div>' +
+      '<div class="tui-chips"><span class="tui-chip">' + (isText ? '楷体示意' : '甲骨文已收录') + '</span>' + (tagGood ? '<span class="tui-chip">' + esc(g.tag) + '</span>' : '') + '</div>' +
+      glyphBoxHtml(g, rec, isText, zd) +
       '<div class="tui-divider"></div>' +
       evoAxisHtml(g, rec) +
       '<div class="tui-divider"></div>' +
-      '<div class="tui-rows oracle-rows"><div class="tui-row"><div class="k">释形</div><div class="v">' + esc(g.intro || '本字库未附该字的详细释义。') + '</div></div></div>' +
+      '<div class="tui-rows oracle-rows">' +
+        '<div class="tui-row"><div class="k">' + esc(shixingKey) + '</div><div class="v">' + esc(shixingTxt || '暂无释义。') +
+        (shixingSub ? '<small>' + esc(shixingSub) + '</small>' : '') + '</div></div>' +
+      '</div>' +
       notices;
 
+    var tabs = [['字义', '字义 · 汉典'], ['说文', '说文解字'], ['康熙', '康熙字典'], ['音韵', '音韵方言']];
     var tab = tabState.oracle;
-    var tabs = [['卜辞', '卜辞 · 文献'], ['造字', '造字动画'], ['药字', '药字关联'], ['考证', '考证说明']];
-    right.innerHTML = '<div class="tui-eyebrow"><span class="cn">甲骨证据</span><span class="en">ORACLE EVIDENCE</span></div>' +
+    var tabNames = tabs.map(function (t) { return t[0]; });
+    if (tabNames.indexOf(tab) < 0) { tab = tabState.oracle = '字义'; }
+    right.innerHTML = '<div class="tui-eyebrow"><span class="cn">字书证据</span><span class="en">TEXTUAL NOTES</span></div>' +
       '<div class="tui-tabs" role="tablist">' + tabs.map(function (t) {
         return '<button class="tui-tab' + (tab === t[0] ? ' on' : '') + '" type="button" role="tab" data-otab="' + t[0] + '" title="' + t[1] + '" aria-label="' + t[1] + '" aria-selected="' + (tab === t[0]) + '">' + t[0] + '</button>';
-      }).join('') + '</div>' +
+      }).join('') + '<span class="tui-tab-ink" aria-hidden="true"></span></div>' +
       '<div class="tui-scroll" id="tuiOracleScroll">' + oracleTabHtml(g, tab) + '</div>';
+    var tabInk = right.querySelector('.tui-tab-ink');
     right.querySelectorAll('.tui-tab').forEach(function (b) {
-      b.addEventListener('click', function () { tabState.oracle = b.dataset.otab; tuiRenderOracle(); });
+      b.addEventListener('click', function () {
+        var nt = b.dataset.otab;
+        if (nt === tabState.oracle) return;
+        tabState.oracle = nt;
+        right.querySelectorAll('.tui-tab').forEach(function (x) {
+          var on = x === b;
+          x.classList.toggle('on', on);
+          x.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        var sc = $('tuiOracleScroll');
+        if (sc) { sc.innerHTML = oracleTabHtml(g, nt); sc.scrollTop = 0; }
+        slideTabInk(tabInk, b);
+      });
     });
-    var rp = $('tuiReplayGlyph');
-    if (rp) rp.addEventListener('click', function () {
-      var ok = tuiReplayGather();
-      toast(ok ? '正在重新聚形…' : '聚形演示暂时不可用');
-      var ic = rp.querySelector('.arrow');
-      if (ic) {
-        ic.classList.remove('spin');
-        void ic.offsetWidth;   // 重排以重新触发同一动画
-        ic.classList.add('spin');
-      }
+    placeTabInk(tabInk, right.querySelector('.tui-tab.on'));
+    // 点击左上字形方框里的大字 → 重新聚形（替代原底部「重新聚形」按钮）
+    left.querySelectorAll('.gb-glyph.gb-replay').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var ok = tuiReplayGather();
+        toast(ok ? '正在重新聚形…' : '聚形演示暂时不可用');
+        b.classList.remove('spin');
+        void b.offsetWidth;   // 重排以重新触发同一动画
+        b.classList.add('spin');
+      });
     });
-    right.querySelectorAll('[data-herb-link]').forEach(function (b) {
-      b.addEventListener('click', function () { jumpToHerb(b.dataset.herbLink, g.ch); });
+    left.querySelectorAll('.tui-evo .node[data-script]').forEach(function (b) {
+      b.addEventListener('click', function () { pickGlyphScript(b.dataset.script); });
     });
     updateCrumb(); updateDock();
   }
-  function jumpToHerb(id, ch) {
-    try {
-      if (isFn('setSection')) window.setSection('herb');
-      if (isFn('setHerb')) window.setHerb(id);
-      tabState.herb = '古籍';
-    } catch (e) {}
-    var h = HERB_LIST.filter(function (x) { return x.id === id; })[0];
-    toast('自甲骨厅跳转 · ' + (h ? h.name : id) + (ch ? '（源字：' + ch + '）' : ''));
-  }
-  /* 造字动画 Tab：驱动现有待机聚形节奏（聚形 → 保持 → 散开），并锁住本轮不换字 */
+  /* 聚形演示（点击左上字形 / 点击流变书体节点）：驱动现有待机聚形节奏
+     （聚形 → 保持 → 散开），并锁住本轮不换字 */
   function tuiReplayGather() {
     try {
       if (document.body.classList.contains('herb-mode')) return false;
@@ -686,6 +962,10 @@
         }
       } catch (e) {}
       try { if (typeof gatherLock !== 'undefined') gatherLock = false; } catch (e) {}
+      // 每次重新聚形都从正面开始：待机自转的累加角不回零的话，成字一瞬会直接
+      // 跳到之前累积的角度（可能是侧视），看不到所选书体的正脸。
+      try { if (typeof ambientYaw !== 'undefined') ambientYaw = 0; } catch (e) {}
+      try { if (typeof points !== 'undefined' && points && points.rotation) points.rotation.set(0, 0, 0); } catch (e) {}
       ambientIdle = first + 0.02;           // 立即进入待机聚形节奏
       // 从聚形阶段起点重新开始（若正处在保持/散开阶段，也要先复位相位才有反应）
       try { ambientPhase = 0; ambientSwitched = false; } catch (e) {}
@@ -1451,7 +1731,7 @@
     else { document.title = '智解甲骨'; api.closeHerbOverlays(); }
     var g = (typeof curGlyph3D !== 'undefined' && curGlyph3D) || null;
     document.body.dataset.glyph = g && g.ch ? g.ch : '';
-    if (!herbMode) { ensureEvolution(); var d = $('tuiDockPicker'); if (d) d.setAttribute('aria-label', '选择甲骨字形'); if (window.__tuiGlowRepaint) window.__tuiGlowRepaint(); }
+    if (!herbMode) { ensureEvolution(); ensureZdicText(); var d = $('tuiDockPicker'); if (d) d.setAttribute('aria-label', '选择甲骨字形'); if (window.__tuiGlowRepaint) window.__tuiGlowRepaint(); }
     updateCrumb(); updateDock(); updatePageState();
   }
 
@@ -1492,6 +1772,12 @@
     buildTopbar();
     buildDock();
     buildOraclePanels();
+    // 窗口尺寸变化时，标签下划线按像素定位需要跟着重新对齐
+    window.addEventListener('resize', function () {
+      var r = $('tuiOracleRight'); if (!r) return;
+      var ink = r.querySelector('.tui-tab-ink'), btn = r.querySelector('.tui-tab.on');
+      if (ink && btn) placeTabInk(ink, btn);
+    });
     // 本草厅恢复原版底栏后，原「药材 ▾」按钮改为打开新版药材选择弹层（原 #herbPop 保持隐藏）
     var origHerbBtn = $('btnHerbs');
     if (origHerbBtn) origHerbBtn.addEventListener('click', function (e) {

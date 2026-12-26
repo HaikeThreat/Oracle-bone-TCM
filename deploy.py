@@ -24,7 +24,9 @@ out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(base, "dist")
 # 站点根文件
 ROOT_FILES = ["index.html", "gesture3d.html",
               # 甲骨厅字形流变数据（金文/篆书/隶书，约 5.7MB；放根目录以启用 nginx 的 gzip）
-              "glyph_evolution.js"]
+              "glyph_evolution.js",
+              # 甲骨厅汉典字书释义（字义/说文/康熙/音韵，由 build_zdic_text.py 生成）
+              "zdic_text.js"]
 
 # 网页 icon 统一放在 icons/，页面用 <link rel="icon"> 声明；
 # favicon.ico 额外在站点根再放一份，兼容不读 HTML、直接请求 /favicon.ico 的客户端
