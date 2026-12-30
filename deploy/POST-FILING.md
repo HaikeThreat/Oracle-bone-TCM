@@ -26,9 +26,8 @@
 > 注意：ECS 的 `DescribeInstances` 查不到这台实例，管理请用 `aliyun swas-open`；
 > 防火墙/快照类 API 需带 `--RegionId cn-beijing --InstanceId <实例ID>`。
 
-> **急着把链接发出去？** 备案期间已有可用通道，见下文
-> [临时通道](#临时通道备案期间用-github-pages-把链接发出去) ——
-> <https://haikethreat.github.io/Oracle-bone-TCM/>（不需要备案）。
+> **急着把链接发出去？** 备案期间曾用 GitHub Pages 当临时通道，见下文
+> [临时通道](#临时通道备案期间用-github-pages-把链接发出去)（**已于 2026-12-30 下线**，现已不需要）。
 
 > 原始状态（2026-10-15 实测，已过时，见上方完成记录）
 >
@@ -64,6 +63,10 @@
 
 ## 临时通道：备案期间用 GitHub Pages 把链接发出去
 
+> **已于 2026-12-30 下线**：主站备案早已通过，这条通道不再需要，Pages 站点已删除。
+> 以下保留为当时的历史记录（备案期间的实测边界与踩坑），其中「别对它期待过高」一节的
+> 限速数据对日后换 CDN 仍有参考价值。
+
 备案没下来之前，公网**只有**「不经过阿里云接入层」的路径可用。已启用的是 GitHub Pages：
 
 > **<https://haikethreat.github.io/Oracle-bone-TCM/>**（2026-10-16 实测上线）
@@ -97,7 +100,8 @@ Pages 上 `libs/three.min.js`（633KB）有 **314 KB/s**、`hand_landmark_full.t
 - 走的是 `haikethreat.github.io`，**与 `oracletcm.com` 的 DNS 记录无关** —— 备案后照常按下面步骤加解析；
 - 不要为了「顺便让 Pages 用上域名」而给 `oracletcm.com` 加指向 GitHub 的记录，
   那会让备案核验时的解析结果与申报不符，**可能拖慢或卡住备案**；
-- 备案通过、正式站点可访问后，这条 Pages 通道可以保留作备用入口，也可以关掉，都不影响 `oracletcm.com`。
+- 备案通过、正式站点可访问后，这条 Pages 通道可以保留作备用入口，也可以关掉，都不影响 `oracletcm.com`
+  —— **实际已于 2026-12-30 关掉**。
 
 ---
 

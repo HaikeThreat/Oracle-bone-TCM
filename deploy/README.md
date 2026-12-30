@@ -1,11 +1,10 @@
 # deploy/ —— 部署辅助
 
-面向**自建服务器**（阿里云轻量应用服务器 SWAS）。GitHub Pages 不需要这些。
+面向**自建服务器**（阿里云轻量应用服务器 SWAS）。
 
-> **主站已备案上线**：<https://oracletcm.com/>（滇ICP备2026008290号-3）。
-> GitHub Pages 保留为备用入口：<https://haikethreat.github.io/Oracle-bone-TCM/>。
-> 本目录脚本用于自建服务器，与 Pages 互不影响；详见
-> [`POST-FILING.md`](POST-FILING.md) 与仓库根 README。
+> **主站已备案上线**：<https://oracletcm.com/>（滇ICP备2026008290号-3），是唯一线上入口。
+> GitHub Pages 备用入口已于 2026-12-30 下线（站点删除、仓库保留）。
+> 本目录脚本用于自建服务器，详见 [`POST-FILING.md`](POST-FILING.md) 与仓库根 README。
 
 ## 顺序
 

@@ -8,9 +8,8 @@
 
 ![新扉页：中醫西學博物館欢迎页与两个展厅入口](docs/screenshot-cover.png)
 
-**在线试玩：[oracletcm.com](https://oracletcm.com/)** —— 阿里云轻量应用服务器（SWAS）自建站点，HTTPS，ICP 备案号 滇ICP备2026008290号-3，公安联网备案号 滇公网安备53038102530583号。
-备用入口：[haikethreat.github.io/Oracle-bone-TCM](https://haikethreat.github.io/Oracle-bone-TCM/) —— GitHub Pages 托管，免备案（三七 9.2MB / 白芷 58MB 等大模型在 Pages 上被限速，手势体验首选主站）。
-扉页约 5KB（gzip）；进入展厅约 1.1MB（gzip）；中药展厅首次再下约 9.2MB 三七模型，白芷模型约 58MB（gzip 后约 29MB，打开「药材 ▾」菜单时预取）；「手势控制」需再下约 16MB 模型，点按钮才触发。见下文[方式一](#方式一github-pages)。
+**在线试玩：[oracletcm.com](https://oracletcm.com/)** —— 阿里云轻量应用服务器（SWAS）自建站点，HTTPS，ICP 备案号 滇ICP备2026008290号-3，公安联网备案号 滇公网安备53038102530583号。这是**唯一线上入口**（GitHub Pages 备用入口已于 2026-12-30 下线）。
+扉页约 5KB（gzip）；进入展厅约 1.1MB（gzip）；中药展厅首次再下约 9.2MB 三七模型，白芷模型约 58MB（gzip 后约 29MB，打开「药材 ▾」菜单时预取）；「手势控制」需再下约 16MB 模型，点按钮才触发。见下文[部署](#部署)。
 
 ## 这是什么
 
@@ -175,7 +174,6 @@ host 为 `localhost`（以及 `127.0.0.0/8`、`::1/128`）的源被视为「潜�
 | `deploy/` | 自建服务器辅助：`setup-server.sh` 一键配 nginx、`install-site.sh` 在服务器上从 git 仓库部署站点、`README.md` 说明顺序与易错点、`POST-FILING.md` 备案后置事项 |
 | `THIRD-PARTY-NOTICE.md` | 第三方字体 / 数据 / 模型的许可与来源声明（随站点一起发布） |
 | `CONTRIBUTING.md` | 贡献指引 |
-| `.nojekyll` | 让 GitHub Pages 跳过 Jekyll 处理，直接原样发布仓库根目录 |
 
 ## 扩充字库
 
@@ -206,15 +204,14 @@ python3 build_glyphs.py --db 其它.json --curated 其它.json   # 换数据源
 
 ## 部署
 
-**硬性前提：必须 HTTPS。** 非 `localhost` 的 HTTP 页面不是「安全上下文」，浏览器**不提供摄像头**，手势功能直接不可用。GitHub Pages 自带 HTTPS；自建服务器需自行配证书。
+**硬性前提：必须 HTTPS。** 非 `localhost` 的 HTTP 页面不是「安全上下文」，浏览器**不提供摄像头**，手势功能直接不可用。自建服务器需自行配证书（见下方 nginx 配置）。
 
-### 方式一：GitHub Pages
+### 线上入口
 
-**备用线上地址：<https://haikethreat.github.io/Oracle-bone-TCM/>**（主站为 <https://oracletcm.com/>）
+**唯一线上地址：<https://oracletcm.com/>**（阿里云轻量应用服务器 SWAS，HTTPS，滇ICP备2026008290号-3）。
 
-配置：仓库 **Settings → Pages → Deploy from a branch** 选 `main` / `(root)`。
-资源全部使用相对路径，已实测子路径（`用户名.github.io/仓库名/`）下可正常运行。
-`Enforce HTTPS` 是默认域名下的**强制项**，会自动勾选 —— 正好满足摄像头对安全上下文的要求。
+> GitHub Pages 备用入口（`haikethreat.github.io/Oracle-bone-TCM`）已于 **2026-12-30 下线**，
+> 站点已删除、仓库与代码保留。想玩请用主站。资源全部使用相对路径，因此仍可部署到任意子路径。
 
 #### 首屏与手势是两条独立的下载路径（重要）
 
@@ -227,22 +224,21 @@ python3 build_glyphs.py --db 其它.json --curated 其它.json   # 换数据源
 | 切到白芷 | 再加约 **58MB**（gzip 后约 29MB），打开「药材 ▾」菜单即预取 | 同源 `libs/`，之后走长缓存 |
 | 点「🎥 手势控制」 | 再加约 **16MB** 模型 | 数秒内（同源 `libs/`） |
 
-#### 模型来源：2026-11-24 迁回站点定制
+#### 模型来源
 
-- **自建服务器 / localhost / 局域网**（http(s)，非 `*.github.io`）：全部同源 `libs/`，不探测、不换源；
-- **`*.github.io`（备用入口）**：npmmirror / jsDelivr / 本地 `libs/` 三源赛跑（Pages 上的大二进制被限速，CDN 通常赢）；
-- **`file://` 直接打开**：本地 `libs/` 被 CORS 拦截，只在两个 https CDN 间赛跑；断网时提示改用本地服务。
+- **自建服务器 / localhost / 局域网**（http(s)）：全部同源 `libs/`，不探测、不换源；
+- **`file://` 直接打开**：本地 `libs/` 被 CORS 拦截，只在两个 https CDN（npmmirror / jsDelivr）间赛跑；断网时提示改用本地服务。
 
-主站自建后本地加载为秒级，故不再对主站做 CDN 探测。备用 Pages 入口依赖 npm CDN；若镜像不可达，Pages 上只能使用待机巡字与鼠标模式，请改用主站。
+主站自建后本地加载为秒级，故不对主站做 CDN 探测。
 
-#### 其他 Pages 事实（便于日后排查）
+#### 主站实测事实（便于日后排查）
 
 - `.wasm` 的 `Content-Type` 为 **`application/wasm`** ✅（不会让 MediaPipe 走慢速回退）
-- **含 `.wasm` 在内全部走 gzip**：`gesture3d.html` 1,837,914B → **932,525B**（省 49.3%，本地 `gzip -6` 实测）
-- `Cache-Control: max-age=600` —— Pages 固定值，**后台改不了**；页面靠顶部 `ASSET_V` 破缓存
-- HTTP 强制 301 跳 HTTPS；108/110/111 三个边缘 IP 内容一致
+- **gzip 已开启**：`gesture3d.html` 1,837,914B → **932,525B**（省 49.3%，本地 `gzip -6` 实测）
+- 页面 `Cache-Control: no-cache`，`libs/` 为 `public, max-age=31536000, immutable`；改页面靠顶部 `ASSET_V` 破缓存
+- HTTP 强制 301 跳 HTTPS
 
-### 方式二：自建服务器（阿里云轻量应用服务器 SWAS）
+### 部署到自建服务器（阿里云轻量应用服务器 SWAS）
 
 先生成上传就绪的目录，再上传并配置服务器：
 

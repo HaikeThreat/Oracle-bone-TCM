@@ -80,13 +80,12 @@ gh pr merge <编号> --merge    # 合并
 
 ## 三、合并之后
 
-- **GitHub Pages（备用入口）** 会从 `main` 自动构建并部署：
-  <https://haikethreat.github.io/Oracle-bone-TCM/>
-- **主站 `oracletcm.com` 不会自动更新**，需要仓库所有者按 `deploy/README.md` 执行：
+- **主站 `oracletcm.com` 是唯一线上入口，不会自动更新**，需要仓库所有者按 `deploy/README.md` 执行：
   ```bash
   python3 deploy.py
   rsync -avz --delete dist/ root@<SWAS公网IP>:/var/www/oracletcm/
   ```
+- GitHub Pages 备用入口已于 2026-12-30 下线，合并到 `main` 不再有自动部署。
 
 ## 四、提交约定
 

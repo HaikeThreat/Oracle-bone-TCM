@@ -2845,7 +2845,7 @@
 //      发光着色器（加色混合/软边光点/逐粒子亮度/呼吸偏移）
 //    · 物理在 CPU 侧以 TypedArray 积分（零 GC），每帧写回 BufferAttribute
 //    · 无摄像头/拒绝授权 → 自动回退鼠标模式（按住=握拳，移动=转动）
-//    · 手势模型经 jsdelivr 加载（首次约 5~10 秒，需联网）
+//    · 手势模型与页面同源（libs/）；仅 file:// 直开时改走 npm CDN（需联网）
 // ============================================================================
 window.onerror = function(msg, src, line) {
   const e = document.getElementById('err');
@@ -2869,34 +2869,25 @@ const MODEL_COMPLEXITY = IS_TOUCHY ? 0 : 1;
 // 正常推理约 30~60ms（本机实测 435ms 含首次初始化），10 秒是极宽松的上限：
 // 慢设备不会误判，真挂起则 10 秒内被发现并自动重试。
 const SEND_TIMEOUT_MS = 10000;
-// ── 手势模型资源源（就近择优）─────────────────────────────────────────────
-// 背景：大陆访问 GitHub Pages 时，wasm/模型等「大二进制」被 CDN 限速到 ~10 KB/s
-// （实测 90 秒只下到 0.7~1.3MB，6MB 的 wasm 要十几分钟，手机直接加载不出来）。
-// 而公共 npm 镜像与 jsDelivr 可跑满带宽（本机实测 5.6 MB/s 与 1.5 MB/s），
-// 且与本地 libs/ 是同一 npm 包、逐字节一致（@mediapipe/hands@0.4.1675469240，
-// md5 已核对）——只换「送货地址」，模型本身零变化。
+// ── 手势模型资源源 ────────────────────────────────────────────────────────
+// 背景：wasm/模型等「大二进制」在公共 npm 镜像与 jsDelivr 上可跑满带宽
+// （本机实测 5.6 MB/s 与 1.5 MB/s），且与本地 libs/ 是同一 npm 包、逐字节一致
+// （@mediapipe/hands@0.4.1675469240，md5 已核对）——只换「送货地址」，模型本身零变化。
 //
-// 选源规则（2026-11-24 迁回站点定制）：
-//   · 自建站 / localhost / 局域网（http(s) 非 github.io）：
-//       直接使用同源 libs/，不探测、不换源 —— 线上站点模型与页面同源，
-//       首字节即本地磁盘，没有任何理由再去公共 CDN 拉 16MB。
-//   · GitHub Pages（*.github.io）：npmmirror / jsDelivr / 本地 libs/ 三源赛跑
-//       （那里的 libs/ 正是被限速的 GitHub 路径，CDN 通常秒赢）。
+// 选源规则（2026-12-30 GitHub Pages 下线后简化）：
+//   · 自建站 / localhost / 局域网（任何 http(s)）：直接使用同源 libs/，
+//       不探测、不换源 —— 线上站点模型与页面同源，首字节即本地磁盘，
+//       没有任何理由再去公共 CDN 拉 16MB。
 //   · file://：本地 libs/ 被 CORS 拦截，只在两个 https CDN 间赛跑；
 //       全失败返回 null，由 toggleCamera 提示「联网或启动本地服务」。
 const HANDS_VER = '0.4.1675469240';      // 与 libs/ 内文件逐字节同源的 npm 包版本（md5 已核对）
-const HANDS_SOURCES = [
+// 仅 file:// 会用到：本地 libs/ 在 file:// 下无法 fetch（origin 'null' 被 CORS 拦截），
+// 探测它只会在控制台留下一条红错，故候选里只有两个 https CDN。
+const HANDS_CDN_SOURCES = [
   'https://registry.npmmirror.com/@mediapipe/hands/' + HANDS_VER + '/files/',
-  'https://cdn.jsdelivr.net/npm/@mediapipe/hands@' + HANDS_VER + '/',
-  'libs/'
+  'https://cdn.jsdelivr.net/npm/@mediapipe/hands@' + HANDS_VER + '/'
 ];
-const HANDS_FORCE_LOCAL = location.protocol !== 'file:'
-  && !/(^|\.)github\.io$/i.test(location.hostname);
-// file:// 下无法 fetch 本地 libs/（origin 'null' 被 CORS 拦截），探测它只会
-// 在控制台留下一条红错；直接从候选里去掉，让两个 https CDN 源上场。
-const HANDS_PROBE_SOURCES = location.protocol === 'file:'
-  ? HANDS_SOURCES.filter(s => s !== 'libs/')
-  : HANDS_SOURCES;
+const HANDS_FORCE_LOCAL = location.protocol !== 'file:';
 let handsSrc = null;                     // 探测结果缓存：整个会话复用，开关摄像头不重探
 function pickHandsSource() {
   if (handsSrc) return Promise.resolve(handsSrc);
@@ -2914,9 +2905,9 @@ function pickHandsSource() {
       if (base) console.info('[hands] 模型资源源:', base);
       resolve(base);
     };
-    // 每个源产出一个「成功或失败都收场」的探测；全部失败才回落本地（settle 幂等）。
+    // 每个源产出一个「成功或失败都收场」的探测；全部失败才收场（settle 幂等）。
     // 探测不用 no-store：URL 已版本固化，缓存条目正好被随后的 locateFile 加载复用。
-    const probes = HANDS_PROBE_SOURCES.map(base => new Promise(done => {
+    const probes = HANDS_CDN_SOURCES.map(base => new Promise(done => {
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), 4000);
       running.push({ base, ctl, timer });
@@ -2924,9 +2915,10 @@ function pickHandsSource() {
         .then(r => { clearTimeout(timer); if (r.ok) settle(base); done(); })
         .catch(() => { clearTimeout(timer); done(); });
     }));
-    // file:// 下本地 libs/ 不可能作为兜底（CORS 明确拦截），全失败就返回 null，
+    // 走到这里只可能是 file://（其它协议已在上面直接返回同源 libs/），
+    // 而 file:// 下本地 libs/ 不可能作为兜底（CORS 明确拦截），全失败就返回 null，
     // 由 toggleCamera 给出「联网或启动本地服务」的可操作提示。
-    Promise.all(probes).then(() => settle(location.protocol === 'file:' ? null : 'libs/'));
+    Promise.all(probes).then(() => settle(null));
   });
 }
 // ── 手势转动幅度（位置跟随模式）────────────────────────────────────────────
@@ -4003,7 +3995,7 @@ async function toggleCamera() {
     await video.play();
 
     if (!cam.hands) {
-      const base = await srcP;                                // 就近择优：离线/局域网→本地 libs/；大陆→npmmirror；海外→jsDelivr
+      const base = await srcP;                                // http(s) → 同源 libs/；file:// → 两个 npm CDN 赛跑
       if (!base) throw new Error('手势模型需要联网加载（file:// 下浏览器禁止读取本地 wasm）'
         + ' —— 请联网，或双击「启动本地服务.command」/ 运行 python3 serve.py 后改用 http://localhost:8138/ 打开');
       cam.hands = new Hands({
