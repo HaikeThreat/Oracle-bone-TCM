@@ -18,6 +18,9 @@ oracle-bone-tcm-site.zip
 .edge-prof/
 .edge-*/
 
+# WorkBuddy 工作区数据（会话记忆/项目日志等个人内容，仓库公开且 Pages 直发 main，勿提交）
+.workbuddy/
+
 # 博物馆比赛材料：仅本地归档，不入公开仓库
 #（仓库是 public，GitHub Pages 又直接发布 main 根目录，提交即等于公开）
 博物馆馆藏比赛/

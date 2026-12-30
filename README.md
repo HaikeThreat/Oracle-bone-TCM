@@ -9,8 +9,8 @@
 ![新扉页：中醫西學博物館欢迎页与两个展厅入口](docs/screenshot-cover.png)
 
 **在线试玩：[oracletcm.com](https://oracletcm.com/)** —— 阿里云轻量应用服务器（SWAS）自建站点，HTTPS，ICP 备案号 滇ICP备2026008290号-3，公安联网备案号 滇公网安备53038102530583号。
-备用入口：[haikethreat.github.io/Oracle-bone-TCM](https://haikethreat.github.io/Oracle-bone-TCM/) —— GitHub Pages 托管，免备案（三七 9.2MB / 白芷 44MB 等大模型在 Pages 上被限速，手势体验首选主站）。
-扉页约 5KB（gzip）；进入展厅约 1.1MB（gzip）；中药展厅首次再下约 9.2MB 三七模型，白芷模型约 44MB（gzip 后约 19MB，打开「药材 ▾」菜单时预取）；「手势控制」需再下约 16MB 模型，点按钮才触发。见下文[方式一](#方式一github-pages)。
+备用入口：[haikethreat.github.io/Oracle-bone-TCM](https://haikethreat.github.io/Oracle-bone-TCM/) —— GitHub Pages 托管，免备案（三七 9.2MB / 白芷 58MB 等大模型在 Pages 上被限速，手势体验首选主站）。
+扉页约 5KB（gzip）；进入展厅约 1.1MB（gzip）；中药展厅首次再下约 9.2MB 三七模型，白芷模型约 58MB（gzip 后约 29MB，打开「药材 ▾」菜单时预取）；「手势控制」需再下约 16MB 模型，点按钮才触发。见下文[方式一](#方式一github-pages)。
 
 ## 这是什么
 
@@ -47,7 +47,7 @@
 | --- | --- | --- |
 | **三七** | 约 150k 面 PBR 写实 GLB；铜皮铁骨、菊花心断面，含 2K 颜色/法线/金属粗糙度贴图 | 根及根茎；果实、叶、茎可点开识别 |
 | **雪上一枝蒿** | 程序化实体网格 + PBR 贴图；纺锤形块根、盔状花、掌状深裂叶；含乌头碱，有大毒 | 块根；花序可点开识别 |
-| **白芷** | 10 块网格 PBR 写实 GLB（约 44MB）；白色复伞形花序、二至三回羽状分裂叶、中空茎、长圆锥形根；花序/叶/根切面 | 根（干燥根）；花序、叶、茎可点开识别 |
+| **白芷** | 10 块网格 PBR 写实 GLB（约 58MB）；白色复伞形花序、二至三回羽状分裂叶、中空茎、长圆锥形根；花序/叶/根切面 | 根（干燥根）；花序、叶、茎可点开识别 |
 
 > 三七以根及根茎入药；果实、叶、茎是识别部位，不是《中国药典》规定的药用部位。白芷以干燥根入药；花序、叶、茎同样是识别部位，不作药用。雪上一枝蒿有大毒，属性卡「警示」行会明确标注，内服须炮制并遵医嘱；白芷亦标有「阴虚血热者慎用，不宜与藜芦同用」。
 
@@ -62,6 +62,19 @@
 | 底部「药材 ▾」 | 在三七 / 雪上一枝蒿 / 白芷之间切换 |
 | 属性卡分页 | 药性、性状、采收、炮制；底部物候轴标出当前采收期 |
 | 左右两侧工序 | 三七：洗净 / 蒸制 / 切片 / 晾晒 / 研粉；雪上一枝蒿：洗净 / 酒炙 / 甘草制 / 晒干；白芷：洗净 / 切片 / 干燥 / 研末；点开看说明 |
+
+### 手势爆炸视图（分层析形）
+
+开启「🎥 手势控制」后，在中药展馆用同一套拇指/食指间距语言控制药材的**分层爆炸**：
+
+| 手势 | 效果 |
+| --- | --- |
+| 二指张开 | **散气**：药材按解剖层（根 / 茎 / 叶 / 花·果序）散开。三七与雪上一枝蒿是「千层饼」式竖向分层；白芷的茎作中轴留在原位、根沿 Y 下沉，叶按**整枝**成簇径向发散（每根二级茎连同其上的三级茎、小叶与叶脉作为刚体整体平移，不会散成单片小叶），花序分 8 簇呈伞状外扩、簇内小花苞朵再微散出细缝 |
+| 二指捏合 | **聚气**：随捏合程度连续收拢，捏到底精确合并回完整植株 |
+| 散开态下移动手掌 | 慢镜头式旋转 / 俯仰观察（比合株时的时间常数更慢） |
+
+- 白芷完全张开时爆炸度精确收敛到 `e=1`；散开幅度由 `gesture3d.html` 里的 `BZ_EXPLODE_GAIN` 统一控制（当前 `1.05`，叶簇 / 花簇径向、根下沉、小花微散同比例缩放）。
+- 手离开画面时保持当前散开度，便于换手或用鼠标转动观察；关闭手势控制（回鼠标模式）会自动收拢回完整植株。
 
 ### 部位特写
 
@@ -139,19 +152,30 @@ host 为 `localhost`（以及 `127.0.0.0/8`、`::1/128`）的源被视为「潜�
 | --- | --- |
 | `index.html` | 站点扉页：博物馆名 / 欢迎您 / 甲骨文与中药两个展厅入口 + 备案页脚（静态托管的目录入口必须是 index.html，否则根地址 404） |
 | `gesture3d.html` | 作品主页面：甲骨文粒子展厅 + 中药展馆。字体子集与字库全部内嵌，自包含 |
-| `libs/` | Three.js r152、MediaPipe Hands 与三七/白芷写实模型（约 148MB，首次访问付一次，之后走长缓存） |
+| `libs/` | Three.js r152、MediaPipe Hands 与三七/白芷写实模型（约 186MB，首次访问付一次，之后走长缓存） |
 | `libs/sanqi_model.glb` | 三七写实模型（约 150k 面 PBR） |
 | `libs/sanqi_model_fallback.js` | 三七 GLB 的脚本内嵌后备（file:// / GLB 加载失败时请求） |
-| `libs/baizhi_model.glb` | 白芷写实模型（10 块网格，约 44MB） |
+| `libs/baizhi_model.glb` | 白芷写实模型（10 块网格，约 58MB） |
 | `libs/baizhi_model_fallback.js` | 白芷 GLB 的脚本内嵌后备（file:// / GLB 加载失败时请求） |
+| `build_baizhi_leaves.py` | 重构白芷 GLB 的叶片与根（茎/花/叶鞘字节级保留，只换 leaf/vein/root 等块）；改完需跑 `build_model_fallback.py baizhi` 同步后备包 |
+| `glyph_evolution.js` | 甲骨厅字形流变数据（金文/篆书/隶书各一代表字形，约 5.5MB），由 `build_evolution.py` 生成 |
+| `build_evolution.py` | 生成 `glyph_evolution.js`；输入是仅本地保留的 `data/script_glyphs_zdic/`、`data/script_glyphs/` |
+| `zdic_text.js` | 甲骨厅汉典字书释义（字义 / 说文 / 康熙 / 音韵，约 4.7MB），由 `build_zdic_text.py` 生成 |
+| `crawl_zdic_text.py` → `build_zdic_text.py` | 先抓汉典原始页面到 `data/zdic_text/`（仅本地、不入库），再解析成 `zdic_text.js` |
+| `repair_jinwen_rubbing.py` | 离线修复汉典「拓片作底、字口镂空」金文的断笔与噪点（19 字），输出 `data/jinwen_repaired.json`（约 83KB） |
 | `data/` | 字表数据库（1530 行已释甲骨文）与人工编排条目 |
 | `add_glyphs.py` | 往精选字库加字：并入 `data/curated_glyphs.json` 后自动调用 `build_glyphs.py` |
 | `build_glyphs.py` | 唯一的构建实现：重子集化字体 + 注入页面 + 刷新别名表与计数 |
 | `build_model_fallback.py` | 把 `libs/*.glb`（三七/白芷）转成脚本内嵌后备；换模型后重跑并把 `ASSET_V` 加一 |
 | `data/curated_glyphs.json` | **人工编排层的唯一数据源**（字头、码位、精选标记、文案） |
+| `icons/` | 站点图标：`favicon.ico`（另在站点根放一份兼容直连 `/favicon.ico` 的客户端）与 apple-touch-icon |
+| `docs/` | README 用的展厅截图 |
 | `serve.py` | 无缓存本地服务器（可选）：`python3 serve.py [端口]`，默认 8138，仅本机用 `--host 127.0.0.1` |
 | `deploy.py` | 生成上传就绪的站点目录 `dist/`（只挑运行时必需文件，见「部署」） |
-| `deploy/` | 自建服务器辅助：`setup-server.sh` 一键配 nginx，`README.md` 说明顺序与易错点 |
+| `deploy/` | 自建服务器辅助：`setup-server.sh` 一键配 nginx、`install-site.sh` 在服务器上从 git 仓库部署站点、`README.md` 说明顺序与易错点、`POST-FILING.md` 备案后置事项 |
+| `THIRD-PARTY-NOTICE.md` | 第三方字体 / 数据 / 模型的许可与来源声明（随站点一起发布） |
+| `CONTRIBUTING.md` | 贡献指引 |
+| `.nojekyll` | 让 GitHub Pages 跳过 Jekyll 处理，直接原样发布仓库根目录 |
 
 ## 扩充字库
 
@@ -200,7 +224,7 @@ python3 build_glyphs.py --db 其它.json --curated 其它.json   # 换数据源
 | --- | --- | --- |
 | 打开扉页 / 选择展厅（甲骨文粒子） | 约 **1.1MB**（gzip） | 秒开（同源 + gzip + 长缓存） |
 | 首次进入中药展厅 | 再加约 **9.2MB** 三七模型 | 同源 `libs/`，之后走长缓存 |
-| 切到白芷 | 再加约 **44MB**（gzip 后约 19MB），打开「药材 ▾」菜单即预取 | 同源 `libs/`，之后走长缓存 |
+| 切到白芷 | 再加约 **58MB**（gzip 后约 29MB），打开「药材 ▾」菜单即预取 | 同源 `libs/`，之后走长缓存 |
 | 点「🎥 手势控制」 | 再加约 **16MB** 模型 | 数秒内（同源 `libs/`） |
 
 #### 模型来源：2026-11-24 迁回站点定制
@@ -214,7 +238,7 @@ python3 build_glyphs.py --db 其它.json --curated 其它.json   # 换数据源
 #### 其他 Pages 事实（便于日后排查）
 
 - `.wasm` 的 `Content-Type` 为 **`application/wasm`** ✅（不会让 MediaPipe 走慢速回退）
-- **含 `.wasm` 在内全部走 gzip**：`gesture3d.html` 1,624,785B → **869,479B**（省 46.5%）
+- **含 `.wasm` 在内全部走 gzip**：`gesture3d.html` 1,837,914B → **932,525B**（省 49.3%，本地 `gzip -6` 实测）
 - `Cache-Control: max-age=600` —— Pages 固定值，**后台改不了**；页面靠顶部 `ASSET_V` 破缓存
 - HTTP 强制 301 跳 HTTPS；108/110/111 三个边缘 IP 内容一致
 
@@ -223,7 +247,7 @@ python3 build_glyphs.py --db 其它.json --curated 其它.json   # 换数据源
 先生成上传就绪的目录，再上传并配置服务器：
 
 ```bash
-python3 deploy.py                                  # ① 本地：输出 dist/，30 个文件约 145MB
+python3 deploy.py                                  # ① 本地：输出 dist/，42 个文件约 194MB
 rsync -avz --delete dist/ root@<SWAS公网IP>:/var/www/oracletcm/   # ② 上传
 sudo bash deploy/setup-server.sh oracletcm.com /var/www/oracletcm  # ③ 服务器：配 nginx
 ```
@@ -257,7 +281,7 @@ server {
     gzip_min_length 1024;
     gzip_types text/html text/css application/javascript text/javascript application/json;
 
-    # libs/ 长缓存（约 148MB，只在首次付）；页面用顶部 ASSET_V 破缓存
+    # libs/ 长缓存（约 186MB，只在首次付）；页面用顶部 ASSET_V 破缓存
     location /libs/ {
         add_header Cache-Control "public, max-age=31536000, immutable";
         gzip off;              # wasm/tflite 已是压缩格式，再压无益
@@ -270,7 +294,7 @@ server {
 server { listen 80; server_name 你的域名; return 301 https://$host$request_uri; }
 ```
 
-压缩收益（实测）：`gesture3d.html` 1550→**831KB**、
+压缩收益（实测）：`gesture3d.html` 1795→**911KB**、
 `hands_solution_simd_wasm_bin.wasm` 5885→**1773KB**、`three.min.js` 618→**154KB**。
 
 轻量应用服务器的**防火墙放行 80 / 443**（80 用于跳转）；22 用于 SSH，建议按来源 IP 收紧；16909 是 OpenClaw gateway，按需保留。**不要把 `serve.py` 的 8138 端口暴露到公网** —— 它面向本地开发，没有访问控制。

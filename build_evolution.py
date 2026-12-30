@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生成字形流变数据：libs/glyph_evolution.js
+"""生成字形流变数据：glyph_evolution.js（仓库根目录，非 libs/）
 
 数据来源（本地保存的抓取结果，未纳入仓库）：
   data/script_glyphs_zdic/  汉典 zdic.net 各书体字形（主数据源）
