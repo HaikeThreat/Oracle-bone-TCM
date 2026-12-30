@@ -11062,6 +11062,9 @@ const EXPLODE_STAGGER = {
   4: [0.0, 0.11, 0.06, 0.0],
   5: [0.0, 0.12, 0.07, 0.12, 0.0],
 };
+// 白芷爆炸幅度总系数：1 = 早前的紧凑幅度；>1 时叶簇/花簇径向发散、叶层抬升、花序伞状外扩、
+// 根下沉与小花苞朵微散一并按比例放大（整摞仍按 span 自适应缩放，不会顶出画面）。
+const BZ_EXPLODE_GAIN = 1.05;
 const _EXP_NO_RAYCAST = function () {};
 
 function _expSubGeo(srcGeo, triIndices) {
@@ -11289,137 +11292,220 @@ function getHerbExplodeEntry(srcObj, kind) {
       return c;
     };
 
-    // ── 叶：4 个枝桠扇区（切角取 4 条枝桠之间的角度密度低谷，在 srcObj 局部坐标系计算）──
+    // ── 叶：整枝成簇 —— 每根二级茎（叶柄 + 叶轴）连同它上面的三级茎、全部小叶与叶脉作为一个刚体一起散开 ──
     {
-      // 四个枝桠各自完整独立：整段二级分茎管、整片小叶都是独立连通块，按【整个连通块】归属扇区，绝不在连通块中间切开。
-      // 归属扇区由连通块“外端代表点”（离主干最远的 35% 顶点均值）的方位角决定，使分茎段跟随自己末端外连的叶片走；
-      // 叶脉三角形按空间上最近的叶片块三角形所属扇区跟随，保证叶脉不脱离自己的叶片。
+      // 模型构建时（build_baizhi_leaves.py）每片复叶的几何是【连续追加】进 leaf / leafUpper 网格的：
+      // 一片复叶 = 一段连续顶点区间，区间起点就是那根二级茎（6 边形叶柄管 + 叶轴管）。
+      // 早期版本按方位角把叶片切成 4 个扇区，同一片复叶的小叶 / 三级茎会落到不同扇区，
+      // 散开后就能看到孤零零的三级茎甚至单片小叶；这里改成整枝成簇：
+      //   ① 按索引连通分岛（同一段管、同一片小叶在构建时共享顶点，纯索引并查集即可）；
+      //   ② 找出每片复叶的根管岛（二级茎）：管状小岛（开放边界只有端口那一小圈）里端口环为 6 边形的那几根；
+      //   ③ 其余岛按顶点序号归入「所属复叶区间 = [根管起点, 下一个根管起点)」；
+      //   ④ 叶脉按「最近的叶片三角形」跟随，并沿顶点序号做单调分段，杜绝叶脉跑到别的枝上。
+      // 整片复叶只做刚体平移，任何管段、任何小叶都不会被切开或拆散。
       const ax = 0, az = 0;
-      const bins2 = new Float64Array(180);
+      const hCell = 0.045;
       const bladeItems = leafItems.filter(x => !/vein/i.test(x.m.name));
       const veinItems = leafItems.filter(x => /vein/i.test(x.m.name));
-      const allBladeIslands = [];
-      for (const it of bladeItems) {
-        const geo = it.m.geometry, pos = geo.attributes.position.array, idx = geo.index.array;
-        const e = it.relMat.elements, N = idx.length / 3;
-        const vMap = new Map(), vId = new Int32Array(pos.length / 3);
-        for (let v = 0; v < vId.length; v++) {
-          const key = Math.round(pos[v * 3] * 2500) + ',' + Math.round(pos[v * 3 + 1] * 2500) + ',' + Math.round(pos[v * 3 + 2] * 2500);
-          let id = vMap.get(key); if (id === undefined) { id = vMap.size; vMap.set(key, id); }
-          vId[v] = id;
-        }
-        const parent = new Int32Array(vMap.size); for (let i = 0; i < parent.length; i++) parent[i] = i;
+      const bladeHash = new Map();       // 叶片三角形质心 → 所属枝簇（供叶脉跟随）
+      const leafClusters = [];
+      const plans = [];                  // 每个叶片网格：{ it, e, bins, name, clusters }
+      let grouped = true;
+
+      // 索引连通分岛：返回 [{ tIds:[三角形号], vmin, vmax, tube, maxLoop, diag }]
+      const splitIslands = (idx, nv) => {
+        const parent = new Int32Array(nv);
+        for (let i = 0; i < nv; i++) parent[i] = i;
         const findR = (a) => { while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
-        for (let t = 0; t < N; t++) {
-          const ra = findR(vId[idx[t * 3]]), rb = findR(vId[idx[t * 3 + 1]]), rc = findR(vId[idx[t * 3 + 2]]);
-          if (ra !== rb) parent[rb] = ra; if (ra !== rc) parent[rc] = ra;
+        for (let t = 0; t < idx.length; t += 3) {
+          const ra = findR(idx[t]), rb = findR(idx[t + 1]), rc = findR(idx[t + 2]);
+          if (ra !== rb) parent[rb] = ra;
+          if (ra !== rc) parent[rc] = ra;
         }
-        // 每个顶点的 srcObj 坐标（只算一次）
-        const vx = new Float32Array(pos.length / 3), vy = new Float32Array(pos.length / 3), vz = new Float32Array(pos.length / 3);
-        for (let v = 0; v < vId.length; v++) {
-          const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2];
-          vx[v] = e[0] * x + e[4] * y + e[8] * z + e[12];
-          vy[v] = e[1] * x + e[5] * y + e[9] * z + e[13];
-          vz[v] = e[2] * x + e[6] * y + e[10] * z + e[14];
-        }
-        const byRoot = new Map();
-        for (let t = 0; t < N; t++) {
-          const r = findR(vId[idx[t * 3]]);
-          let arr = byRoot.get(r); if (!arr) { arr = []; byRoot.set(r, arr); }
-          arr.push(t);
-        }
-        for (const tIds of byRoot.values()) {
-          // 用顶点去重后的点集求外端 35% 代表点
-          const vSet = new Set();
-          for (const t of tIds) { vSet.add(idx[t * 3]); vSet.add(idx[t * 3 + 1]); vSet.add(idx[t * 3 + 2]); }
-          const vList = Array.from(vSet);
-          vList.sort((a, b) => (Math.hypot(vx[a] - ax, vz[a] - az) - Math.hypot(vx[b] - ax, vz[b] - az)));
-          const cutN = Math.max(1, Math.floor(vList.length * 0.65));
-          let sx = 0, sz = 0, ox = 0, oz = 0;
-          for (let i = 0; i < vList.length; i++) {
-            const v = vList[i]; sx += vx[v]; sz += vz[v];
-            if (i >= cutN) { ox += vx[v]; oz += vz[v]; }
+        const map = new Map();
+        for (let t = 0; t < idx.length / 3; t++) {
+          const r = findR(idx[t * 3]);
+          let isl = map.get(r);
+          if (!isl) { isl = { tIds: [], vmin: nv, vmax: -1, tube: false, maxLoop: 0, diag: 0 }; map.set(r, isl); }
+          isl.tIds.push(t);
+          for (let k = 0; k < 3; k++) {
+            const v = idx[t * 3 + k];
+            if (v < isl.vmin) isl.vmin = v;
+            if (v > isl.vmax) isl.vmax = v;
           }
-          const no = vList.length - cutN || 1;
-          const rx = ox / no, rz = oz / no;
-          const repAng = Math.atan2(rz - az, rx - ax) * 180 / Math.PI;
-          // 角度直方图（用于求低谷切角，用外端角度而非内端角度）
-          let b = Math.floor(((repAng + 180) % 360) / 2); if (b < 0) b += 180;
-          bins2[b] += Math.max(1, tIds.length / 400);   // 按岛规模加权
-          allBladeIslands.push({ it, tIds, repAng, cx: sx / vList.length, cy: 0, cz: sz / vList.length });
         }
-      }
-      const sm = new Float64Array(180);
-      for (let b = 0; b < 180; b++) sm[b] = 0.25 * bins2[(b + 179) % 180] + 0.5 * bins2[b] + 0.25 * bins2[(b + 1) % 180];
-      const approx = [-152.5, -65.0, 21.5, 114.0];
-      const cuts = approx.map(ac => {
-        let bestA = ac, bestV = Infinity;
-        for (let ca = ac - 24; ca <= ac + 24.01; ca += 2) {
-          let b = Math.floor(((ca + 180) % 360) / 2); if (b < 0) b += 180;
-          if (sm[b] < bestV) { bestV = sm[b]; bestA = ca; }
-        }
-        return bestA;
-      }).sort((a, b) => a - b);
-      const sectorOfAngle = (a) => {
-        let lo = 0, hi = 4; while (lo < hi) { const mid = (lo + hi) >> 1; if (cuts[mid] <= a) lo = mid + 1; else hi = mid; }
-        return lo % 4;
+        return Array.from(map.values());
       };
 
-      // 整岛按外端角度归入唯一扇区；同时把岛内三角形质心写入空间哈希供叶脉匹配
-      const perMeshIslandBins = new Map();
-      const hCell = 0.045, bladeHash = new Map();
-      for (const isl of allBladeIslands) {
-        const si = sectorOfAngle(isl.repAng);
-        let mb = perMeshIslandBins.get(isl.it); if (!mb) { mb = [[], [], [], []]; perMeshIslandBins.set(isl.it, mb); }
-        const idx = isl.it.m.geometry.index.array, e = isl.it.relMat.elements, pos = isl.it.m.geometry.attributes.position.array;
-        for (const t of isl.tIds) {
-          const k = t * 3, a = idx[k], b = idx[k + 1], c = idx[k + 2];
-          mb[si].push(a, b, c);
-          const lx = (pos[a * 3] + pos[b * 3] + pos[c * 3]) / 3, ly = (pos[a * 3 + 1] + pos[b * 3 + 1] + pos[c * 3 + 1]) / 3, lz = (pos[a * 3 + 2] + pos[b * 3 + 2] + pos[c * 3 + 2]) / 3;
-          const x = e[0] * lx + e[4] * ly + e[8] * lz + e[12], y = e[1] * lx + e[5] * ly + e[9] * lz + e[13], z = e[2] * lx + e[6] * ly + e[10] * lz + e[14];
-          const hk = Math.floor(x / hCell) + ',' + Math.floor(y / hCell) + ',' + Math.floor(z / hCell);
-          let arr = bladeHash.get(hk); if (!arr) { arr = []; bladeHash.set(hk, arr); }
-          arr.push([x, y, z, si]);
-        }
-      }
-
-      const leafClusters = [0, 1, 2, 3].map(() => newCluster(2));
       for (const it of bladeItems) {
-        const bins = perMeshIslandBins.get(it) || [[], [], [], []];
-        for (let s = 0; s < 4; s++) addSliceTo(2, leafClusters[s].group, it.m, it.relMat, bins[s], leafClusters[s]);
-      }
-      // 叶脉：每个三角形归属最近叶片三角形所在扇区（叶片不动刀，叶脉自动跟着叶走）
-      for (const it of veinItems) {
-        const geo = it.m.geometry, pos = geo.attributes.position.array, idx = geo.index.array, e = it.relMat.elements;
-        const N = idx.length / 3, bins = [[], [], [], []];
-        for (let t = 0; t < N; t++) {
-          const ia = idx[t * 3] * 3, ib = idx[t * 3 + 1] * 3, ic = idx[t * 3 + 2] * 3;
-          const lx = (pos[ia] + pos[ib] + pos[ic]) / 3, ly = (pos[ia + 1] + pos[ib + 1] + pos[ic + 1]) / 3, lz = (pos[ia + 2] + pos[ib + 2] + pos[ic + 2]) / 3;
-          const x = e[0] * lx + e[4] * ly + e[8] * lz + e[12], y = e[1] * lx + e[5] * ly + e[9] * lz + e[13], z = e[2] * lx + e[6] * ly + e[10] * lz + e[14];
-          const gx = Math.floor(x / hCell), gy = Math.floor(y / hCell), gz = Math.floor(z / hCell);
-          let bestS = sectorOfAngle(Math.atan2(z - az, x - ax) * 180 / Math.PI), bestD = Infinity;
-          for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
-            const arr = bladeHash.get((gx + dx) + ',' + (gy + dy) + ',' + (gz + dz));
-            if (!arr) continue;
-            for (const p of arr) {
-              const d = (x - p[0]) ** 2 + (y - p[1]) ** 2 + (z - p[2]) ** 2;
-              if (d < bestD) { bestD = d; bestS = p[3]; }
+        const geo = it.m.geometry, pos = geo.attributes.position.array, idx = geo.index.array;
+        const e = it.relMat.elements, nv = pos.length / 3;
+        const islands = splitIslands(idx, nv);
+        let maxTubeDiag = 0;
+        for (const isl of islands) {
+          if (isl.tIds.length > 1200) continue;        // 大岛必是叶片（上千三角形），不必数边界
+          // 开放边界：只被一个三角形用到的边。管只有端口一小圈，叶片是一大片
+          const edge = new Map();
+          for (const t of isl.tIds) {
+            for (let k = 0; k < 3; k++) {
+              const a = idx[t * 3 + k], b = idx[t * 3 + (k + 1) % 3];
+              const key = a < b ? a * nv + b : b * nv + a;
+              edge.set(key, (edge.get(key) || 0) + 1);
             }
           }
-          bins[bestS].push(idx[t * 3], idx[t * 3 + 1], idx[t * 3 + 2]);
+          const adj = new Map();
+          let nbnd = 0;
+          for (const [key, cnt] of edge) {
+            if (cnt !== 1) continue;
+            nbnd++;
+            const a = Math.floor(key / nv), b = key - a * nv;
+            let la = adj.get(a); if (!la) { la = []; adj.set(a, la); } la.push(b);
+            let lb = adj.get(b); if (!lb) { lb = []; adj.set(b, lb); } lb.push(a);
+          }
+          if (nbnd > 24) continue;                      // 开放边界一大片 = 叶片，不是管
+          // 边界环最大长度：二级茎端口是 6 边形环，三级茎 / 小叶柄是 4 边或 3 边
+          const seen = new Set();
+          let maxLoop = 0;
+          for (const s of adj.keys()) {
+            if (seen.has(s)) continue;
+            let comp = 0;
+            const stack = [s];
+            while (stack.length) {
+              const x = stack.pop();
+              if (seen.has(x)) continue;
+              seen.add(x); comp++;
+              const l = adj.get(x);
+              if (l) for (const y of l) stack.push(y);
+            }
+            if (comp > maxLoop) maxLoop = comp;
+          }
+          isl.tube = true; isl.maxLoop = maxLoop;
+          let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+          for (const t of isl.tIds) {
+            for (let k = 0; k < 3; k++) {
+              const v = idx[t * 3 + k] * 3, lx = pos[v], ly = pos[v + 1], lz = pos[v + 2];
+              const x = e[0] * lx + e[4] * ly + e[8] * lz + e[12], y = e[1] * lx + e[5] * ly + e[9] * lz + e[13], z = e[2] * lx + e[6] * ly + e[10] * lz + e[14];
+              if (x < x0) x0 = x; if (x > x1) x1 = x;
+              if (y < y0) y0 = y; if (y > y1) y1 = y;
+              if (z < z0) z0 = z; if (z > z1) z1 = z;
+            }
+          }
+          isl.diag = Math.hypot(x1 - x0, y1 - y0, z1 - z0);
+          if (isl.diag > maxTubeDiag) maxTubeDiag = isl.diag;
         }
-        for (let s = 0; s < 4; s++) addSliceTo(2, leafClusters[s].group, it.m, it.relMat, bins[s], leafClusters[s]);
+        const roots = islands
+          .filter(isl => isl.tube && isl.maxLoop >= 5 && isl.diag >= 0.3 * maxTubeDiag)
+          .sort((a, b) => a.vmin - b.vmin);
+        if (!roots.length) { grouped = false; break; }
+        // 复叶区间 = [根管起点, 下一个根管起点)；岛按顶点序号整块归入，绝不跨区间
+        const bounds = roots.map(r => r.vmin);
+        const bins = roots.map(() => []);
+        for (const isl of islands) {
+          let k = 0;
+          while (k + 1 < bounds.length && bounds[k + 1] <= isl.vmin) k++;
+          if (k + 1 < bounds.length && isl.vmax >= bounds[k + 1]) { grouped = false; break; }
+          const arr = bins[k];
+          for (const t of isl.tIds) arr.push(idx[t * 3], idx[t * 3 + 1], idx[t * 3 + 2]);
+        }
+        if (!grouped) break;
+        plans.push({ it, e, bins, name: it.m.name, clusters: [] });
       }
 
-      for (let s = 0; s < 4; s++) {
-        const c = leafClusters[s];
+      if (grouped) {
+        // 每片复叶一个子簇；叶片三角形质心写进空间哈希，供叶脉跟随
+        for (const plan of plans) {
+          const it = plan.it, e = plan.e, bins = plan.bins;
+          const pos = it.m.geometry.attributes.position.array;
+          for (let k = 0; k < bins.length; k++) {
+            const c = newCluster(2);
+            leafClusters.push(c);
+            plan.clusters.push(c);
+            addSliceTo(2, c.group, it.m, it.relMat, bins[k], c);
+            const arr = bins[k];
+            for (let i = 0; i < arr.length; i += 3) {
+              const a = arr[i] * 3, b = arr[i + 1] * 3, d = arr[i + 2] * 3;
+              const lx = (pos[a] + pos[b] + pos[d]) / 3, ly = (pos[a + 1] + pos[b + 1] + pos[d + 1]) / 3, lz = (pos[a + 2] + pos[b + 2] + pos[d + 2]) / 3;
+              const x = e[0] * lx + e[4] * ly + e[8] * lz + e[12], y = e[1] * lx + e[5] * ly + e[9] * lz + e[13], z = e[2] * lx + e[6] * ly + e[10] * lz + e[14];
+              const hk = Math.floor(x / hCell) + ',' + Math.floor(y / hCell) + ',' + Math.floor(z / hCell);
+              let cell = bladeHash.get(hk); if (!cell) { cell = []; bladeHash.set(hk, cell); }
+              cell.push([x, y, z, c]);
+            }
+          }
+        }
+        // 簇质心只按叶片算（叶脉不参与），发散方向更贴近枝桠走向
+        for (const c of leafClusters) {
+          c.cx = c.sx / Math.max(1, c.n); c.cy = c.sy / Math.max(1, c.n); c.cz = c.sz / Math.max(1, c.n);
+        }
+        // 叶脉：逐三角形取「空间哈希里最近的叶片三角形」所属簇投票，再沿顶点序号做单调分段
+        //（vein 网格同样按复叶连续追加，簇序号沿顶点序号只能不减，个别被邻叶遮挡的叶脉也不会跑错枝）
+        for (const it of veinItems) {
+          const geo = it.m.geometry, pos = geo.attributes.position.array, idx = geo.index.array;
+          const e = it.relMat.elements, nv = pos.length / 3;
+          const want = it.m.name.replace(/^vein/i, 'leaf');
+          const plan = plans.find(p => p.name === want) || plans[veinItems.indexOf(it) % plans.length];
+          const cand = plan.clusters, K = cand.length;
+          const islands = splitIslands(idx, nv).sort((a, b) => a.vmin - b.vmin);
+          const n = islands.length;
+          const votes = islands.map(() => new Float64Array(K));
+          for (let i = 0; i < n; i++) {
+            for (const t of islands[i].tIds) {
+              const ia = idx[t * 3] * 3, ib = idx[t * 3 + 1] * 3, ic = idx[t * 3 + 2] * 3;
+              const lx = (pos[ia] + pos[ib] + pos[ic]) / 3, ly = (pos[ia + 1] + pos[ib + 1] + pos[ic + 1]) / 3, lz = (pos[ia + 2] + pos[ib + 2] + pos[ic + 2]) / 3;
+              const x = e[0] * lx + e[4] * ly + e[8] * lz + e[12], y = e[1] * lx + e[5] * ly + e[9] * lz + e[13], z = e[2] * lx + e[6] * ly + e[10] * lz + e[14];
+              const gx = Math.floor(x / hCell), gy = Math.floor(y / hCell), gz = Math.floor(z / hCell);
+              let bestC = null, bestD = Infinity;
+              for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+                const cell = bladeHash.get((gx + dx) + ',' + (gy + dy) + ',' + (gz + dz));
+                if (!cell) continue;
+                for (const p of cell) {
+                  const d = (x - p[0]) ** 2 + (y - p[1]) ** 2 + (z - p[2]) ** 2;
+                  if (d < bestD) { bestD = d; bestC = p[3]; }
+                }
+              }
+              if (bestC) {
+                const k = cand.indexOf(bestC);
+                if (k >= 0) votes[i][k] += 1;
+              }
+            }
+          }
+          const f = Array.from({ length: n }, () => new Float64Array(K).fill(-Infinity));
+          const from = Array.from({ length: n }, () => new Int32Array(K));
+          for (let k = 0; k < K; k++) f[0][k] = votes[0][k];
+          for (let i = 1; i < n; i++) {
+            let bestPrev = 0, bestVal = -Infinity;
+            for (let k = 0; k < K; k++) {
+              if (f[i - 1][k] > bestVal) { bestVal = f[i - 1][k]; bestPrev = k; }
+              f[i][k] = bestVal + votes[i][k];
+              from[i][k] = bestPrev;
+            }
+          }
+          let bk = 0;
+          for (let k = 1; k < K; k++) if (f[n - 1][k] > f[n - 1][bk]) bk = k;
+          const assign = new Int32Array(n);
+          for (let i = n - 1; i >= 0; i--) { assign[i] = bk; bk = from[i][bk]; }
+          const bins = Array.from({ length: K }, () => []);
+          for (let i = 0; i < n; i++) {
+            const arr = bins[assign[i]];
+            for (const t of islands[i].tIds) arr.push(idx[t * 3], idx[t * 3 + 1], idx[t * 3 + 2]);
+          }
+          for (let k = 0; k < K; k++) addSliceTo(2, cand[k].group, it.m, it.relMat, bins[k], null);
+        }
+        // 整枝径向发散：方向取簇质心相对主茎轴的方位，幅度 = 紧凑半径 × BZ_EXPLODE_GAIN
+        for (const c of leafClusters) {
+          let dx = c.cx - ax, dz = c.cz - az;
+          const len = Math.hypot(dx, dz) || 1; dx /= len; dz /= len;
+          const spreadL = 0.40 * H * 0.42 * BZ_EXPLODE_GAIN;
+          c.off.set(dx * spreadL, 0.013 * H * BZ_EXPLODE_GAIN, dz * spreadL);
+        }
+      } else {
+        // 兜底：识别不出二级茎时整层叶合成一簇（宁可整体不动，也绝不在叶中间切开）
+        const c = newCluster(2);
+        leafClusters.push(c);
+        for (const it of bladeItems) addSliceTo(2, c.group, it.m, it.relMat, it.m.geometry.index.array, c);
+        for (const it of veinItems) addSliceTo(2, c.group, it.m, it.relMat, it.m.geometry.index.array, null);
         c.cx = c.sx / Math.max(1, c.n); c.cy = c.sy / Math.max(1, c.n); c.cz = c.sz / Math.max(1, c.n);
-        let dx = c.cx - ax, dz = c.cz - az;
-        const len = Math.hypot(dx, dz) || 1; dx /= len; dz /= len;
-        const spreadL = 0.40 * H * 0.42;   // 紧凑幅度：对齐参考图的适度发散半径
-        c.off.set(dx * spreadL, 0.013 * H, dz * spreadL);
+        c.off.set(0, 0.013 * H * BZ_EXPLODE_GAIN, 0);
       }
-      tiers[2]._cutAngles = cuts;
     }
 
     // ── 花：8 个空间子簇（确定性最远点播种 + Lloyd 精化求簇中心，所有花网格共用同一组簇中心）──
@@ -11492,16 +11578,16 @@ function getHerbExplodeEntry(srcObj, kind) {
         c.cx = c.sx / Math.max(1, c.n); c.cy = c.sy / Math.max(1, c.n); c.cz = c.sz / Math.max(1, c.n);
         const dx = c.cx - hx, dz = c.cz - hz, rl = Math.hypot(dx, dz);
         const dirX = rl > 1e-4 ? dx / rl : 1, dirZ = rl > 1e-4 ? dz / rl : 0;
-        const spreadF = 0.32 * H * 0.455;  // 紧凑幅度：花簇仍抱合成花序团，只适度向四周让开
+        const spreadF = 0.32 * H * 0.455 * BZ_EXPLODE_GAIN;  // 紧凑幅度 × 总系数：花簇仍抱合成花序团，只适度向四周让开
         // 外侧花簇横向散得更开、内侧顶部花簇抬得更高，形成伞状外扩
-        const liftF = (0.14 + 0.12 * Math.max(0, 1 - rl / (0.22 * H))) * H * 0.455;
+        const liftF = (0.14 + 0.12 * Math.max(0, 1 - rl / (0.22 * H))) * H * 0.455 * BZ_EXPLODE_GAIN;
         c.off.set(dirX * spreadF, liftF, dirZ * spreadF);
       }
       tiers[3]._flowerCenter = [hx, hy, hz];
 
       // 小花苞朵微散：把每个爆炸子簇切片的几何再按小网格单元（≈一颗小花苞朵大小）打上微散向量属性 aMicroOff，
       // 通过克隆材质的顶点着色器在 GPU 上统一偏移——同三角形三顶点同向量不拉伸、同小花各部件同单元不分家、零额外 draw call。
-      const microR = 0.011;        // 单格微散半径（srcObj 单位）：小花苞朵间露出细缝但仍抱团，随开合 ei 同步缩放
+      const microR = 0.011 * BZ_EXPLODE_GAIN;   // 单格微散半径（srcObj 单位）：小花苞朵间露出细缝但仍抱团，随开合 ei 同步缩放
       const cellSize = 0.019;      // 小花苞朵单元格边长（srcObj 单位）
       flowerMicroUniform = { value: 0 };
       const matClones = new Map(); // 原材质 uuid -> 带微散 shader 的克隆材质（共享同一 uniform）
@@ -11623,7 +11709,7 @@ function getHerbExplodeEntry(srcObj, kind) {
     // 根与茎（及果序）的竖直位移按各药材解剖单独指定。
     const tRoot = liveTiers.find(t => t.key === 'root'), tStem = liveTiers.find(t => t.key === 'stem');
     const tFlower = liveTiers.find(t => t.key === 'flower');
-    if (tRoot && tStem) tRoot.dyFull = ((tStem.minY - 0.15 * H) - tRoot.maxY) * 0.46;
+    if (tRoot && tStem) tRoot.dyFull = ((tStem.minY - 0.15 * H) - tRoot.maxY) * 0.46 * BZ_EXPLODE_GAIN;
     if (tStem) tStem.dyFull = 0;
     if (tFlower) tFlower.dyFull = 0;
     // 按全开（es=1）时各层/各簇的实际边界求整体高度与中心，自适应画幅缩放并居中
