@@ -11798,11 +11798,14 @@ function stepHerbExplode(realDt) {
   if (!cam.on) HERB_EXPLODE.tgt = 0;
   // 无手/手短暂离开画面时保持当前散开度（便于接着换手或用鼠标转动观察），不自动塌回。
 
-  // 升格式展开 + 跟手收拢：张开时慢速绽放（τ≈0.43s），捏合收拢时紧跟手指（τ≈0.125s）
-  const rate = HERB_EXPLODE.tgt >= HERB_EXPLODE.e ? 2.3 : 8.0;
+  // 升格式展开 + 跟手收拢：张开时平滑绽放，捏合收拢时紧跟手指；
+  // 白芷目标为完全展开 e=1，绽放速率略提（rate=3.4）并加宽到位吸附阈值，保证张开后精确收敛到爆炸度 1
+  const isBz = kind === 'baizhi';
+  const rate = HERB_EXPLODE.tgt >= HERB_EXPLODE.e ? (isBz ? 3.4 : 2.3) : 8.0;
+  const snapEps = isBz ? 0.004 : 0.0015;
   const dt = Math.max(0, realDt || 0);
   HERB_EXPLODE.e += (HERB_EXPLODE.tgt - HERB_EXPLODE.e) * (1 - Math.exp(-rate * dt));
-  if (Math.abs(HERB_EXPLODE.tgt - HERB_EXPLODE.e) < 0.0015) HERB_EXPLODE.e = HERB_EXPLODE.tgt;
+  if (Math.abs(HERB_EXPLODE.tgt - HERB_EXPLODE.e) < snapEps) HERB_EXPLODE.e = HERB_EXPLODE.tgt;
 
   if (HERB_EXPLODE.e <= 0.0015 && HERB_EXPLODE.tgt === 0) {
     if (HERB_EXPLODE.activeEntry) {
