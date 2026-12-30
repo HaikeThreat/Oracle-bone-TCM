@@ -481,8 +481,8 @@
   }
 
   /* 手势动画窗格（不显示相机画面，仅实时指尖动画）*/
-  /* 手部骨架：右下角。bottom 88 → 78 → 68px（两次各按要求下移 10px，甲骨文/中药展厅共用此规则）。 */
-  #gestureBox { position:fixed; right:16px; bottom:68px; z-index:10; display:none;
+  /* 手部骨架：右下角。bottom 88 → 78 → 68 → 52px（甲骨文/中药展厅共用此规则）。 */
+  #gestureBox { position:fixed; right:16px; bottom:52px; z-index:10; display:none;
                 flex-direction:column; gap:4px; align-items:flex-end; }
   #gestureCv { width:150px; height:112px; display:block; background:rgba(8,12,20,.62);
                border:1px solid var(--line); border-radius:10px; }
